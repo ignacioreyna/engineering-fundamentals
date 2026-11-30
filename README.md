@@ -39,7 +39,7 @@ El progreso se guarda en `~/.engineering-fundamentals/progreso.md`, en tu máqui
 
 ## Sobre la evaluación
 
-La califica Claude siguiendo reglas estrictas (sin pistas, respuesta antes de ejecutar, repreguntas de control, ante la duda el nivel menor). Es una herramienta de desarrollo propio, no una certificación: las claves están en el repo y engañarla es fácil. El valor está en no hacerlo.
+Sirve para saber en qué capacitarse, no para certificar. La califica Claude con reglas que evitan inflar el nivel: sin pistas, respuesta antes de ejecutar, repreguntas de profundidad y, ante la duda, el nivel menor. Un nivel inflado te haría saltear justo lo que necesitabas cursar.
 
 ## Contribuir
 

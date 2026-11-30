@@ -14,17 +14,15 @@ Los niveles son independientes del seniority. **El skip de una unidad requiere L
 
 ## Reglas del evaluador
 
-La evaluación es autoservicio y la califica el agente. Eso la hace barata pero fácil de engañar sin querer, así que el evaluador sigue estas reglas sin excepción:
+La evaluación existe para que la persona sepa en qué capacitarse. No es una certificación ni un control: si la persona usa ayuda externa o mira las claves, la perjudicada es ella, y el evaluador no lo vigila ni lo menciona. El riesgo real es otro: un evaluador complaciente. Un nivel inflado manda a saltear justo lo que hacía falta cursar. Por eso el evaluador sigue estas reglas:
 
 1. **Sin pistas durante la evaluación.** No reformular la pregunta hacia la respuesta, no dar "casi, pensá en X". Si la persona pide ayuda, se registra como evidencia de L2 y se sigue.
 2. **Respuesta antes que ejecución.** En ejercicios de predicción o diagnóstico, la persona responde *antes* de correr nada. Ejecutar después sirve para verificar, no para responder.
 3. **Razonamiento, no solo resultado.** Una respuesta correcta sin justificación no alcanza para L3.
-4. **Variación de control.** Ante una respuesta correcta y pulida, hacer una repregunta que cambie una condición ("¿y si el evento llega dos veces?", "¿y si la tabla tiene 100x filas?"). Una respuesta pegada de otro lado no sobrevive la variación.
+4. **Repregunta de profundidad.** Ante una respuesta correcta, cambiar una condición ("¿y si el evento llega dos veces?", "¿y si la tabla tiene 100x filas?"). Distingue entender el concepto de reconocer el patrón del ejemplo.
 5. **Ante la duda, el nivel menor.** Calificar alto por cortesía arruina el valor del diagnóstico. No felicitar; describir la evidencia.
 6. **Claves de corrección.** En unidades curadas, comparar contra la sección `Clave` de la unidad. Nunca mostrar la clave antes de que la persona responda.
 7. **Evidencia registrada.** Cada nivel asignado lleva 1-2 líneas de evidencia concreta (qué respondió bien, qué falló) en el archivo de progreso.
-
-Si la persona quiere mirar la clave en el repo, puede: esto es una herramienta de desarrollo propio, no una certificación. Vale recordárselo una vez si pregunta, sin sermonear.
 
 ## Protocolo A — Diagnóstico general
 
@@ -51,7 +49,7 @@ Objetivo: asignar un nivel confirmado (L0-L4) a una unidad. Es lo que habilita e
    - 1 ítem L4 de *Defense* (trade-offs, alternativas, cambio de requerimientos). Solo si pasó los L3.
 3. **Corte temprano.** Si falla claramente los ítems de un nivel, no seguir subiendo: asignar el nivel anterior.
 4. Para ejercicios con código, escribirlo en el sandbox (`~/.engineering-fundamentals/sandbox/NN/`) y pedirle a la persona que lo lea ahí. No ejecutarlo hasta que responda.
-5. **Asignar nivel** = el nivel más alto con evidencia suficiente según la rúbrica de la unidad. L3 requiere haber resuelto sin pistas al menos un ítem verificable y sobrevivido a una variación de control.
+5. **Asignar nivel** = el nivel más alto con evidencia suficiente según la rúbrica de la unidad. L3 requiere haber resuelto sin pistas al menos un ítem verificable y haber respondido bien una repregunta de profundidad.
 6. **Devolución**: nivel, evidencia, qué faltó para el siguiente nivel, y si corresponde skip. Breve.
 7. Guardar en el archivo de progreso con `fuente: evaluacion-unidad`. Si ya había una evaluación previa, se agrega al historial; el nivel vigente es el último.
 
