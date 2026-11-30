@@ -20,7 +20,7 @@ Leelos a demanda, no todos de entrada:
 - `evaluacion.md` — niveles L0-L4, reglas del evaluador, protocolos de diagnóstico general (A), por unidad (B) y autodeclaración (C).
 - `metodologia.md` — cómo se cursa una unidad: modalidades, sesión de estudio, sandbox.
 - `proyectos.md` — proyectos integradores.
-- `unidades/NN-slug.md` — una por unidad: temas, criterio de skip, rúbrica, preguntas de diagnóstico, ejercicios (con `Clave` en las curadas), recursos.
+- `unidades/NN-slug.md` — una por unidad: temas, criterio de skip, rúbrica, preguntas de diagnóstico, 4 ejercicios con su `Clave`, recursos.
 - `progreso-template.md` — plantilla del archivo de progreso.
 
 ## Estado de la persona
@@ -48,7 +48,7 @@ Identificá la intención y seguí el flujo. Si es ambigua, mostrá el menú con
 ### Menú
 
 1. Si es la primera vez (progreso recién creado), presentar el programa en 4-5 líneas: qué es, cómo se evalúa (L0-L4, skip con L3), que el progreso es local y privado.
-2. Mostrar los 9 módulos con sus unidades en forma compacta (número y nombre, marcando curadas y el estado de la persona si lo hay).
+2. Mostrar los 9 módulos con sus unidades en forma compacta (número y nombre, con el estado de la persona si lo hay).
 3. Ofrecer con `AskUserQuestion`: diagnóstico general (recomendado si es nuevo), evaluar una unidad, cursar una unidad, ver proyectos.
 
 Si pregunta por una unidad puntual ("¿de qué trata la 15?"), leer la unidad y resumir temas, criterio de skip y prerrequisitos en pocas líneas.

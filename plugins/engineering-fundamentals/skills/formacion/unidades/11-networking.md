@@ -4,7 +4,7 @@ titulo: Networking Fundamentals
 modulo: III — Computer Systems
 track: core
 prerrequisitos: [09]
-curada: false
+curada: true
 ---
 
 # 11 · Networking Fundamentals
@@ -54,40 +54,84 @@ Puede diagnosticar un problema de comunicación entre dos servicios y distinguir
 
 ## Ejercicios
 
-### E1 — Reasoning: desarmar una request
+### E1 — Reasoning: leer los tiempos de una request [sin IA]
 
-Pedir que prediga qué parte del tiempo total se va en DNS, conexión TCP, TLS y respuesta para una request a un sitio externo, y después medirlo en el sandbox con:
+Una request a un servicio externo, medida con `curl -w`, devuelve:
 
-```bash
-curl -o /dev/null -s -w 'dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\n' https://example.com
+```text
+dns=0.252 connect=0.293 tls=0.385 ttfb=0.912 total=0.958
 ```
 
-Repetir con la misma conexión reutilizada (dos URLs en el mismo comando de `curl`) y comparar.
+(`curl -o /dev/null -s -w 'dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\n' <url>`)
 
-- *Qué buscar:* entiende que los tiempos son acumulativos desde el inicio; explica por qué la segunda request no paga DNS/TCP/TLS.
+**Preguntas:** ¿cuánto dura cada fase? ¿Cuál es el RTT aproximado al servidor? ¿Qué te llama la atención? ¿Cuánto esperás que tarde una segunda request por la misma conexión?
+
+#### Clave
+
+- Los tiempos son **acumulativos** desde el inicio. Fases: DNS 252 ms; TCP 41 ms (0,293 − 0,252); TLS 92 ms (0,385 − 0,293); desde el fin del handshake hasta el primer byte 527 ms (0,912 − 0,385); transferencia 46 ms (0,958 − 0,912).
+- El handshake TCP cuesta 1 RTT → RTT ≈ 40 ms. El TLS de ~92 ms (~2 RTT) es compatible con un handshake completo de TLS 1.2; TLS 1.3 completo cuesta ~1 RTT. No se puede afirmar la versión sin mirarla (`curl -v`).
+- Lo anómalo: DNS de 252 ms, unas 6 veces el RTT (cache miss, resolver lento o lejano, o algún reintento). Y el servidor: de los 527 ms, ~1 RTT es ida y vuelta de la request, así que ~490 ms son procesamiento.
+- Segunda request reutilizando la conexión: no paga DNS, TCP ni TLS → ~527 + 46 ≈ 570 ms. El procesamiento del servidor pasa a dominar.
+- **L3:** descompone bien (entiende que es acumulativo) y estima el RTT. **L4:** separa qué parte es red y qué parte es servidor, y propone qué atacar y cómo verificarlo (cache de DNS, keep-alive, versión de TLS, perfil del servidor).
 
 ### E2 — Diagnosis: no conecta a la base [sin IA]
 
-Un servicio nuevo en un cluster no puede conectarse a una base de datos. Dar estos síntomas por separado y pedir, para cada uno, causa probable y próxima prueba:
+Un servicio nuevo no puede conectarse a una base de datos. Dar estos síntomas por separado y pedir, para cada uno, causa probable y la próxima prueba:
 
 1. `could not translate host name "db.interno" to address`
 2. `Connection refused` al puerto 5432
 3. La conexión queda colgada 30 s y falla con timeout
 4. `SSL error: certificate verify failed`
 
-- *Qué buscar:* (1) DNS: nombre mal o resolver equivocado, probar con `dig`/`nslookup`; (2) llega al host pero nada escucha o el puerto está mal; (3) firewall/security group/ruta descarta paquetes; (4) CA no confiable, hostname que no coincide o proxy con inspección TLS. Cada prueba tiene que discriminar entre causas.
+#### Clave
 
-### E3 — Implementation: connection pooling
+1. **DNS:** el nombre no resuelve (nombre mal escrito, zona privada no visible desde esa red, resolver equivocado). Prueba: `dig db.interno` o `nslookup` desde el mismo host o contenedor, y mirar `/etc/resolv.conf`.
+2. **Llega al host pero nada escucha en ese puerto, o lo rechaza activamente** (RST). La red funciona. Prueba: confirmar el puerto y que el proceso esté escuchando (`nc -vz host 5432`, `ss -ltn` en el servidor).
+3. **Los paquetes se descartan en el camino:** security group, firewall, NACL o ruta inexistente. Que no haya respuesta (en vez de un RST) es la señal. Prueba: revisar reglas de entrada del destino y de salida del origen, y probar `nc` desde otra subred.
+4. **TLS:** CA no confiable en el cliente, el hostname no coincide con el certificado, o un proxy con inspección TLS re-firma el tráfico. Prueba: `openssl s_client -connect host:5432 -starttls postgres` para ver la cadena y el emisor.
+- **L3:** las cuatro causas correctas, y cada prueba discrimina entre causas en vez de "reintentar". **L4:** ordena las pruebas por capa (DNS → TCP → TLS → aplicación) y explica por qué *refused* descarta un problema de firewall que descarta paquetes.
 
-En el sandbox, escribir un cliente que haga 200 requests HTTP a un mismo host: primero abriendo una conexión nueva por request y después con una sesión que reutiliza conexiones (`requests.Session` o `httpx.Client`). Medir tiempos. Se puede usar IA.
+### E3 — Implementation: un cliente que nunca queda colgado
 
-- *Qué buscar:* cuantifica la diferencia y la atribuye a handshakes evitados; sabe qué pasa si el pool es más chico que la concurrencia (espera por conexión libre).
+En el sandbox, levantar un servidor que acepta conexiones y nunca responde:
 
-### E4 — Defense: retries en cascada
+```python
+import socket
+srv = socket.socket()
+srv.bind(("127.0.0.1", 8081)); srv.listen(16)
+conns = []
+while True:
+    c, _ = srv.accept(); conns.append(c)   # acepta y no contesta nunca
+```
 
-Tres servicios en cadena, cada uno con 3 reintentos y timeout de 10 s. El servicio del fondo se degrada. Pedir que calcule cuántas requests le llegan al fondo por cada request original en el peor caso y que proponga otra configuración.
+Escribir un cliente HTTP (`requests` o `httpx`) que: (a) nunca quede colgado, (b) distinga en el error "conexión rechazada" de "timeout", (c) reintente solo requests GET, con backoff y jitter, como máximo 3 intentos y con un deadline total de 5 s. Probarlo contra este servidor y contra un puerto cerrado. Se puede usar IA.
 
-- *Qué buscar:* 3 intentos por capa → 3³ = 27 requests al fondo; latencia del peor caso que supera el timeout del cliente; reintentos en una sola capa, backoff con jitter, circuit breaker, deadlines.
+#### Clave
+
+- Verificado en el sandbox con `requests`: **sin `timeout` la llamada queda colgada indefinidamente** (seguía bloqueada a los 4 s; `requests` no tiene timeout por defecto). Con `timeout=(1, 2)` falla con `ReadTimeout` a los ~2 s. Contra un puerto cerrado falla con `ConnectionError` ("Connection refused") en ~1 ms.
+- Solución de referencia: timeouts explícitos `(connect, read)`; en cada intento, `timeout = min(por_intento, deadline_restante)`; capturar `ConnectTimeout`, `ReadTimeout` y `ConnectionError` por separado; backoff `base * 2**intento` con jitter aleatorio; no reintentar métodos no idempotentes.
+- Tests: uno por caso (colgado → timeout dentro del deadline; cerrado → error inmediato y distinguible; el total nunca supera 5 s).
+- El timeout de *connect* no se reproduce de forma confiable en local: aparece cuando un firewall descarta el SYN (síntoma 3 de E2).
+- **L3:** timeouts explícitos, errores distinguidos y tests que lo demuestran. **L4:** deadline global en vez de timeout por intento, explica por qué no reintentar un POST sin idempotency key, y distingue *connect timeout* de *read timeout* en términos de qué pasó en la red.
+
+### E4 — Defense: reintentos en cascada
+
+Cadena cliente → A → B → C. Cada capa hace hasta 3 intentos (el original más 2 reintentos) con un timeout de 10 s por intento. C se degrada y no responde nada.
+
+**Preguntas:** ¿cuántas requests recibe C por cada request del cliente? ¿Qué pasa con la latencia y con el trabajo que siguen haciendo las capas internas? ¿Qué configuración proponés?
+
+#### Clave
+
+- **Amplificación:** 3 × 3 × 3 = 27 requests a C por request original. Si "3 reintentos" fueran además del original, serían 4³ = 64. Justo cuando C está degradado, recibe 27 veces más carga.
+- **Latencia y trabajo desperdiciado:** B tarda hasta 30 s en fallar (3 × 10 s), pero A abandona cada llamada a B a los 10 s y reintenta, mientras B sigue trabajando para un llamador que ya se fue. El cliente espera hasta 30 s en su propia capa.
+- Una buena respuesta cubre:
+  - reintentar en **una sola capa**;
+  - **deadline propagado** (cada capa recibe el tiempo restante y no empieza trabajo que no puede terminar), con timeouts decrecientes hacia adentro;
+  - **backoff con jitter**;
+  - **presupuesto de reintentos** (por ejemplo, que los reintentos no superen un porcentaje de las requests);
+  - **circuit breaker** hacia C;
+  - reintentar solo operaciones idempotentes.
+- **L3:** calcula 27, identifica el trabajo huérfano y propone reintentos en una capa y timeouts decrecientes. **L4:** agrega presupuesto de reintentos, cancelación y deadline propagado, y explica cómo esto convierte una degradación de C en una falla en cascada.
 
 ## Recursos
 

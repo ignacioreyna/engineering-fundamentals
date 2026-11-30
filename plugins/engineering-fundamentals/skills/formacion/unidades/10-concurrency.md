@@ -4,7 +4,7 @@ titulo: Concurrency & Parallelism
 modulo: III — Computer Systems
 track: core
 prerrequisitos: [09]
-curada: false
+curada: true
 ---
 
 # 10 · Concurrency & Parallelism
@@ -57,7 +57,7 @@ Puede identificar problemas de concurrencia y diseñar mecanismos de sincronizac
 
 ### E1 — Diagnosis: el retiro doble [sin IA]
 
-Escribir en el sandbox y pedir que prediga la salida antes de correrlo:
+Escribir en el sandbox y pedir que prediga la salida **antes** de correrlo:
 
 ```python
 import threading, time
@@ -76,27 +76,135 @@ for t in threads: t.join()
 print(balance)
 ```
 
-Imprime -60 de forma reproducible (el `sleep` amplía la ventana entre el chequeo y la escritura). Pedir: por qué, y una corrección.
+Pedir: qué imprime, por qué y una corrección.
 
-- *Qué buscar:* identificar check-then-act como sección crítica; lock que cubra chequeo y escritura juntos. Repregunta de profundidad: "¿y si saco el `sleep`, el bug desaparece?" (no: la ventana se achica pero la race sigue; el GIL no hace atómica la secuencia).
+#### Clave
+
+- Imprime **-60**, siempre (verificado: 200 de 200 corridas). Los dos threads pasan el `if` antes de que cualquiera reste: check-then-act no atómico. El `sleep` ensancha la ventana entre el chequeo y la escritura.
+- **Corrección:** un lock que cubra el chequeo y la escritura juntos. Con esto imprime 20 siempre:
+
+```python
+lock = threading.Lock()
+
+def withdraw(amount):
+    global balance
+    with lock:
+        if balance >= amount:
+            time.sleep(0.001)
+            balance -= amount
+```
+
+- **Repregunta de profundidad:** "¿y si saco el `sleep`, el bug desaparece?". Con dos threads y un solo retiro, en CPython con GIL no se reprodujo en 20.000 corridas: el primer thread termina antes de que arranque el segundo. Pero la race sigue ahí: con 4 threads que arrancan juntos (barrera) y 50.000 retiros cada uno, apareció inconsistencia en 1 de 20 corridas con CPython 3.9, en ninguna con 3.12 y en 20 de 20 con Python 3.13 free-threaded. Que no se reproduzca no prueba que sea correcto.
+- **L3:** explica el interleaving y pone el lock alrededor del chequeo y la escritura (no solo de la resta).
+- **L4:** responde la repregunta sin apoyarse en el GIL, y menciona cómo se resuelve el mismo problema en otro contexto: en una base, `UPDATE cuentas SET balance = balance - 80 WHERE id = 1 AND balance >= 80` hace atómico el check-then-act.
 
 ### E2 — Reasoning: dos locks
 
-Dos funciones: `transfer(a, b)` toma `lock_a` y después `lock_b`; `transfer(b, a)` toma `lock_b` y después `lock_a`. Corren concurrentemente miles de veces. Pedir qué puede pasar, en qué interleaving, y cómo evitarlo sin un lock global.
+```python
+import threading, time, sys
 
-- *Qué buscar:* deadlock por espera circular; orden global de adquisición (por id de cuenta) o `try_lock` con timeout y reintento.
+class Account:
+    def __init__(self, id, balance):
+        self.id, self.balance, self.lock = id, balance, threading.Lock()
+
+def transfer(src, dst, amount):
+    with src.lock:
+        time.sleep(0.001)            # ensancha la ventana
+        with dst.lock:
+            src.balance -= amount
+            dst.balance += amount
+
+def transfer_ordered(src, dst, amount):
+    first, second = sorted((src, dst), key=lambda a: a.id)
+    with first.lock:
+        time.sleep(0.001)
+        with second.lock:
+            src.balance -= amount
+            dst.balance += amount
+
+def run(fn):
+    a, b = Account(1, 1000), Account(2, 1000)
+    def loop(x, y):
+        for _ in range(100):
+            fn(x, y, 1)
+    ts = [threading.Thread(target=loop, args=(a, b), daemon=True),
+          threading.Thread(target=loop, args=(b, a), daemon=True)]
+    for t in ts: t.start()
+    for t in ts: t.join(timeout=3)
+    alive = any(t.is_alive() for t in ts)
+    return "COLGADO (deadlock)" if alive else f"terminó: a={a.balance} b={b.balance}"
+
+print("transfer:", run(transfer))
+print("transfer_ordered:", run(transfer_ordered))
+```
+
+Antes de correrlo (solo con `transfer`): ¿qué pasa? ¿En qué interleaving? Proponer un fix que no use un lock global.
+
+#### Clave
+
+- Con `transfer`, el programa **se cuelga** (verificado: los threads siguen vivos a los 3 s). El thread 1 toma el lock de `a` y espera el de `b`; el thread 2 toma el de `b` y espera el de `a`. Es espera circular: se cumplen las cuatro condiciones de Coffman.
+- **Fix:** orden global de adquisición, por ejemplo por id de cuenta, como en `transfer_ordered`. Verificado: termina siempre y los saldos cierran (a=1000, b=1000 tras 100 transferencias en cada sentido).
+- **Alternativa:** `lock.acquire(timeout=...)` y reintentar con backoff. Evita el cuelgue, pero puede caer en livelock y es más difícil de razonar.
+- **L3:** identifica el deadlock y el interleaving, y propone el orden global.
+- **L4:** explica que un lock global también funciona pero serializa todas las transferencias, incluidas las que no comparten cuentas, y cómo se detecta un deadlock en producción (thread dump, `py-spy dump`).
 
 ### E3 — Implementation: productor/consumidor con backpressure
 
-En el sandbox, implementar un productor rápido y un consumidor lento (asyncio o threads) conectados por una cola. Primero sin límite y midiendo memoria; después con `maxsize`. Se puede usar IA.
+IA permitida. En el sandbox, con asyncio: un productor que genera 2.000 ítems lo más rápido que puede y un consumidor que tarda ~1 ms por ítem, conectados por una `asyncio.Queue`. Medir el tamaño máximo que alcanza la cola y el tiempo total, primero sin límite y después con `maxsize=100`. Explicar.
 
-- *Qué buscar:* puede explicar qué pasa con la memoria en cada versión, dónde se bloquea el productor con la cola acotada y qué alternativa hay si el productor no puede bloquearse (descartar, muestrear, persistir).
+#### Clave
+
+Referencia (verificada):
+
+```python
+import asyncio, time
+
+async def main(maxsize):
+    q = asyncio.Queue(maxsize=maxsize)
+    peak = 0
+    async def producer():
+        nonlocal peak
+        for i in range(2000):
+            await q.put(i)                  # con maxsize, se bloquea si la cola está llena
+            peak = max(peak, q.qsize())
+            await asyncio.sleep(0)          # productor rápido
+        await q.put(None)
+    async def consumer():
+        while (item := await q.get()) is not None:
+            await asyncio.sleep(0.001)      # consumidor lento: ~1 ms por ítem
+    t = time.perf_counter()
+    await asyncio.gather(producer(), consumer())
+    print(f"maxsize={maxsize:>3} pico de cola={peak:>4} tiempo total={time.perf_counter()-t:.2f}s")
+
+asyncio.run(main(0))     # 0 = sin límite
+asyncio.run(main(100))
+```
+
+Medido: sin límite, la cola llega a ~1.950 ítems (casi todo lo producido queda esperando); con `maxsize=100`, el pico es 100. El tiempo total es casi el mismo en los dos casos (~2,3-2,4 s), porque lo domina el consumidor.
+
+- La cola sin límite no acelera nada: solo mueve la espera a memoria. Con un productor que no termina (un stream), la memoria crece sin cota hasta el OOM.
+- Con la cola acotada, `await q.put()` bloquea al productor cuando la cola está llena, y el productor queda frenado al ritmo del consumidor. Eso es backpressure.
+- Si el productor no puede frenarse (eventos que llegan de afuera), las alternativas son descartar, muestrear, agregar consumidores, o persistir en algo durable (un log como Kafka) y consumir a su ritmo.
+- **L3:** explica las dos mediciones y dónde se bloquea el productor.
+- **L4:** elige entre las alternativas según el costo de perder un ítem, y dice cómo se monitorea (tamaño de la cola, lag del consumidor).
 
 ### E4 — Defense: paralelizar un job
 
-Un job procesa 10.000 archivos de forma secuencial en 2 horas. Pedir una propuesta para bajarlo y su defensa: ¿threads, procesos o async? ¿Cuántos workers? ¿Qué pasa si un archivo falla a mitad?
+Un job procesa 10.000 archivos de forma secuencial y tarda 2 horas. Perfilado: por archivo, 0,6 s esperando la descarga desde S3 y 0,09 s de CPU parseando en Python. Además hay 5 minutos secuenciales en total, entre listar al principio y consolidar al final.
 
-- *Qué buscar:* depende de si es CPU-bound o I/O-bound (y del GIL en CPython); límite por recursos compartidos (disco, API, base); idempotencia por archivo para reintentar; cita la parte secuencial (listar, consolidar).
+Pedir: ¿threads, procesos o async? ¿Cuánto se puede ganar como máximo? ¿Qué pasa si un archivo falla a mitad de camino?
+
+#### Clave
+
+Cuentas (verificadas): 10.000 × 0,69 s = 6.900 s, más 300 s secuenciales = 7.200 s = 2 horas.
+
+- **Techo por Amdahl:** los 300 s secuenciales no se paralelizan. Speedup máximo: 7.200 / 300 = 24x; no baja de 5 minutos ni con infinitos workers.
+- **Threads o async en CPython:** las descargas se solapan, pero el parseo queda serializado por el GIL. Piso: 10.000 × 0,09 = 900 s, más 300 s = 20 minutos, por más threads que se agreguen.
+- **Procesos** (o threads para descargar y procesos para parsear): con 32 workers, 6.900 / 32 + 300 ≈ 516 s ≈ 8,6 minutos, si S3 y la red sostienen 32 descargas en paralelo.
+- **Cuántos workers:** los limita el recurso compartido (ancho de banda, límites de requests de S3, memoria por worker), no la cantidad de núcleos.
+- **Fallos:** el procesamiento por archivo tiene que ser idempotente (salida por archivo, escrita de forma atómica) para poder reintentar solo los fallidos, y hay que registrar qué archivos terminaron para retomar.
+- **L3:** identifica la mezcla de I/O y CPU, el piso por el GIL y el techo por la parte secuencial.
+- **L4:** propone medir antes de fijar el número de workers, y atacar también la parte secuencial (listar en paralelo por prefijo, consolidar de forma incremental).
 
 ## Recursos
 

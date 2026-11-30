@@ -13,7 +13,7 @@ Marketplace de un solo plugin con el skill `formacion`: programa autoservicio de
 
 - Contenido en español rioplatense, sin emojis. Títulos de unidades en inglés.
 - Toda unidad sigue la estructura de `unidades/16-data-processing-semantics.md`. Correr `python3 scripts/validate_units.py` antes de commitear.
-- Las claves de unidades curadas deben estar verificadas: si hay código o números, correrlos antes de escribir la clave.
+- Toda unidad es curada: 4 ejercicios (Reasoning, Implementation, Diagnosis, Defense) con `#### Clave` y al menos uno `[sin IA]`; el validador lo exige. Las claves deben estar verificadas: si hay código o números, correrlos antes de escribir la clave.
 - Recursos: solo fuentes reales; sin capítulos salvo certeza.
 - Si cambia la lista de unidades, actualizar `catalogo.md`, `progreso-template.md` y `EXPECTED_COUNT` del validador.
 - Bumpear `version` en `plugin.json` al cambiar el skill.

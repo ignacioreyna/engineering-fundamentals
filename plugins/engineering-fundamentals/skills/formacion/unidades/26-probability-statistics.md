@@ -4,7 +4,7 @@ titulo: Probability & Statistics
 modulo: VII — Mathematical & Analytical Thinking
 track: complementaria
 prerrequisitos: []
-curada: false
+curada: true
 ---
 
 # 26 · Probability & Statistics
@@ -54,15 +54,25 @@ Puede interpretar evidencia estadística y distinguir una conclusión válida de
 
 ## Ejercicios
 
-### E1 — Reasoning: la alerta de fraude
+### E1 — Reasoning: la alerta de fraude [sin IA]
 
-Un detector marca el 99% de las transacciones fraudulentas y da falso positivo en el 5% de las legítimas. El 1% de las transacciones es fraude. **¿Qué proporción de las alertas son fraude real?** Responder antes de calcular con una estimación intuitiva, y después calcularlo.
+Un detector marca el 99% de las transacciones fraudulentas y da falso positivo en el 5% de las legítimas. El 1% de las transacciones es fraude.
 
-**Qué buscar:** P(fraude | alerta) = 0,99·0,01 / (0,99·0,01 + 0,05·0,99) = 1/6 ≈ 16,7%. L3 explica por qué es tan bajo (la base de legítimas es 99 veces mayor) y qué implica operativamente (5 de cada 6 alertas son ruido).
+1. Antes de calcular, estimar a ojo: ¿qué proporción de las alertas son fraude real?
+2. Calcularlo.
+3. Si una campaña de prevención baja el fraude al 0,1% y el detector no cambia, ¿qué pasa con esa proporción?
+
+#### Clave
+
+- P(fraude | alerta) = 0,99·0,01 / (0,99·0,01 + 0,05·0,99) = 1/6 ≈ 16,7%. Cinco de cada seis alertas son ruido.
+- Con prevalencia 0,1%: 0,99·0,001 / (0,99·0,001 + 0,05·0,999) ≈ 1,9%.
+- Por qué es tan bajo: hay 99 legítimas por cada fraude, así que un 5% de falsos positivos sobre una base enorme supera a los verdaderos positivos.
+- **L3:** calcula bien y explica el rol de la tasa base (la estimación intuitiva suele rondar el 90-99%; que haya fallado la intuición no resta, siempre que explique por qué).
+- **L4:** saca consecuencias: la precisión de un detector no es una propiedad fija, depende de la prevalencia (una precisión medida en un período no se traslada a otro); propone ajustar el umbral, una segunda etapa de revisión o medir el costo de cada tipo de error.
 
 ### E2 — Diagnosis: la versión que "convierte mejor"
 
-Conversión por versión de la app, separada por tipo de usuario:
+Conversión por versión de la app, separada por tipo de usuario. La versión se eligió por fecha de instalación, no al azar.
 
 | Versión | Usuarios nuevos | Usuarios recurrentes | Total |
 |---------|-----------------|----------------------|-------|
@@ -71,19 +81,47 @@ Conversión por versión de la app, separada por tipo de usuario:
 
 Alguien concluye: "B convierte mejor, migremos todos a B". **¿Qué pasa?**
 
-**Qué buscar:** paradoja de Simpson. A gana en ambos segmentos pero pierde en el total porque B tiene muchos más usuarios nuevos, que convierten más. La comparación válida es dentro de cada segmento (o ajustada por mezcla); además, la asignación no fue aleatoria.
+#### Clave
+
+- Paradoja de Simpson: A gana en los dos segmentos (93% vs. 87% en nuevos, 73% vs. 69% en recurrentes) y pierde en el total (78% vs. 83%).
+- Causa: la mezcla. B tiene 270 de 350 usuarios nuevos (77%) y A solo 87 (25%); los nuevos convierten más que los recurrentes en cualquier versión, así que el total de B sube por composición, no por la versión.
+- La comparación razonable es dentro de cada segmento, o ajustando por la mezcla (estandarizar a una composición común).
+- **L3:** identifica Simpson y explica el mecanismo con los números.
+- **L4:** además señala que la asignación no fue aleatoria: aun dentro de cada segmento puede haber confusores (quien instaló en cierta fecha difiere en otras cosas). Propone un experimento aleatorizado, o al menos un análisis estratificado declarando sus límites.
 
 ### E3 — Implementation: ¿es significativo?
 
-Un A/B test con 10.000 usuarios por brazo: control 500 conversiones, variante 560. En el sandbox, calcular la diferencia, un test de dos proporciones y un intervalo de confianza del 95% para la diferencia. Después, simular con Monte Carlo: si las dos versiones tuvieran la misma tasa real (5,3%), ¿con qué frecuencia aparece una diferencia de 60 o más?
+Un A/B test con 10.000 usuarios por brazo: control 500 conversiones, variante 560. En el sandbox (`uv run --with numpy,scipy python`):
 
-**Qué buscar:** z ≈ 1,89, p ≈ 0,058 (dos colas); el intervalo incluye el 0. No es significativo al 5%, pero tampoco prueba que no haya efecto. La simulación debe coincidir aproximadamente con el p-value. L4: discute si el test tenía potencia para detectar un efecto de ese tamaño.
+1. Calcular la diferencia de tasas, un test z de dos proporciones (dos colas) y un intervalo de confianza del 95% para la diferencia.
+2. Simular con Monte Carlo: si las dos versiones tuvieran la misma tasa real (5,3%), ¿con qué frecuencia aparece una diferencia absoluta de 60 conversiones o más?
+3. Si el efecto real fuera exactamente +0,6 puntos, ¿qué probabilidad tenía este test de detectarlo (potencia, α = 0,05)?
+
+#### Clave
+
+- Diferencia: 5,6% − 5,0% = 0,6 puntos.
+- Test z con proporción combinada: z ≈ 1,89, p ≈ 0,058. No significativo al 5%.
+- IC 95% (error estándar sin combinar): aproximadamente [−0,02; +1,22] puntos. Incluye el 0.
+- Monte Carlo (200.000 simulaciones, `default_rng(42)`): ≈ 0,061 de las veces aparece |diferencia| ≥ 60. Coincide con el p-value, como debe.
+- Potencia para detectar +0,6 puntos con 10.000 por brazo: ≈ 47%. Para 80% de potencia harían falta ≈ 21.900 usuarios por brazo.
+- **L3:** números correctos e interpretación correcta: "no significativo" no es "no hay efecto"; el intervalo es compatible tanto con cero como con un efecto de más de 1 punto.
+- **L4:** señala que el test estaba subdimensionado para el efecto que se buscaba, y que la decisión debería haberse tomado antes (tamaño de muestra y efecto mínimo relevante definidos de antemano, sin mirar resultados a mitad de camino).
 
 ### E4 — Defense: el informe de la IA
 
-Le pedís a una IA que analice si un cambio de precios afectó la retención. Devuelve: "La retención subió 4 puntos tras el cambio (p < 0,01), lo que confirma el impacto positivo". **¿Qué preguntas hacés antes de aceptarlo?**
+Le pedís a una IA que analice si un cambio de precios afectó la retención. Devuelve: "La retención a 30 días subió 4 puntos tras el cambio (p < 0,01), lo que confirma el impacto positivo del nuevo precio". **¿Qué preguntás antes de aceptarlo y qué análisis pedirías en su lugar?**
 
-**Qué buscar:** comparación antes/después sin grupo de control (estacionalidad, otras releases), cómo se definió retención y si cambió la cohorte, si se probaron varias métricas y se reportó la que dio, tamaño del efecto vs. significancia.
+#### Clave
+
+Una buena respuesta cubre la mayoría de estos puntos:
+
+- **Diseño:** es una comparación antes/después sin grupo de control. Estacionalidad, otras releases, campañas o cambios de mix en el mismo período pueden explicar los 4 puntos.
+- **Definición y cohortes:** cómo se definió retención y si las cohortes son comparables (el nuevo precio puede haber cambiado quién se registra: selección).
+- **Múltiples comparaciones:** cuántas métricas o ventanas se probaron antes de reportar esta.
+- **Efecto vs. significancia:** p < 0,01 no dice nada del tamaño ni de la relevancia; pedir el intervalo de confianza.
+- **Causalidad:** "confirma" es injustificado con datos observacionales.
+- **Alternativa:** experimento aleatorizado si es posible; si no, diferencias en diferencias contra un grupo no expuesto, o series temporales con contrafáctico, declarando supuestos.
+- **L4:** prioriza qué preguntar primero (el diseño invalida todo lo demás) y propone cómo verificar la respuesta de la IA en lugar de solo desconfiar.
 
 ## Recursos
 

@@ -7,88 +7,88 @@
 - **data-platform** — Data & Platform Specialization.
 - **complementaria** — Complementary Specialization.
 
-**Curada** = la unidad trae ejercicios con clave de corrección (más confiable para evaluar). Las no curadas traen preguntas de diagnóstico y semillas de ejercicios que el agente instancia en el momento.
+Todas las unidades traen preguntas de diagnóstico y 4 ejercicios (Reasoning, Implementation, Diagnosis, Defense) con clave de corrección verificada.
 
 Los prerrequisitos son orientativos, no bloqueantes.
 
 ## Módulo I — Computational Foundations
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 01 | Problem Solving & Computational Thinking | core | — | no |
-| 02 | Data Structures & Algorithms | core | 01 | no |
-| 03 | Programming Paradigms | core | 01 | no |
-| 04 | Type Systems & Language Semantics | core | 03 | no |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 01 | Problem Solving & Computational Thinking | core | — |
+| 02 | Data Structures & Algorithms | core | 01 |
+| 03 | Programming Paradigms | core | 01 |
+| 04 | Type Systems & Language Semantics | core | 03 |
 
 ## Módulo II — Software Engineering
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 05 | Software Design & Abstraction | core | 03 | no |
-| 06 | Software Correctness & Testing | core | 05 | sí |
-| 07 | Software Lifecycle & Delivery | core | 06 | no |
-| 08 | Interfaces, APIs & Contracts | core | 05 | no |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 05 | Software Design & Abstraction | core | 03 |
+| 06 | Software Correctness & Testing | core | 05 |
+| 07 | Software Lifecycle & Delivery | core | 06 |
+| 08 | Interfaces, APIs & Contracts | core | 05 |
 
 ## Módulo III — Computer Systems
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 09 | Computer Architecture & Operating Systems | core | 02 | no |
-| 10 | Concurrency & Parallelism | core | 09 | no |
-| 11 | Networking Fundamentals | core | 09 | no |
-| 12 | Performance Engineering | core | 09, 10 | no |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 09 | Computer Architecture & Operating Systems | core | 02 |
+| 10 | Concurrency & Parallelism | core | 09 |
+| 11 | Networking Fundamentals | core | 09 |
+| 12 | Performance Engineering | core | 09, 10 |
 
 ## Módulo IV — Data & Information Engineering
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 13 | Data Modeling & Relational Theory | data-platform | 01 | sí |
-| 14 | Storage & Database Internals | data-platform | 09, 13 | sí |
-| 15 | Query Processing & Optimization | data-platform | 13, 14 | sí |
-| 16 | Data Processing Semantics | data-platform | 13, 15 | sí |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 13 | Data Modeling & Relational Theory | data-platform | 01 |
+| 14 | Storage & Database Internals | data-platform | 09, 13 |
+| 15 | Query Processing & Optimization | data-platform | 13, 14 |
+| 16 | Data Processing Semantics | data-platform | 13, 15 |
 
 ## Módulo V — Distributed Systems
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 17 | Distributed Computing | data-platform | 10, 15 | no |
-| 18 | Distributed State & Consistency | data-platform | 11, 17 | no |
-| 19 | Event-Driven Architecture | data-platform | 08, 18 | no |
-| 20 | Reliability & Fault Tolerance | data-platform | 19 | sí |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 17 | Distributed Computing | data-platform | 10, 15 |
+| 18 | Distributed State & Consistency | data-platform | 11, 17 |
+| 19 | Event-Driven Architecture | data-platform | 08, 18 |
+| 20 | Reliability & Fault Tolerance | data-platform | 19 |
 
 ## Módulo VI — Infrastructure & Platform Engineering
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 21 | Infrastructure & Runtime Abstractions | data-platform | 09, 11 | no |
-| 22 | Observability & Operations | data-platform | 20, 21 | sí |
-| 23 | Security & Governance | core | 08, 21 | no |
-| 24 | Resource Economics & FinOps | data-platform | 12, 21 | no |
-| 25 | Platform as a Product | data-platform | 08, 22 | no |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 21 | Infrastructure & Runtime Abstractions | data-platform | 09, 11 |
+| 22 | Observability & Operations | data-platform | 20, 21 |
+| 23 | Security & Governance | core | 08, 21 |
+| 24 | Resource Economics & FinOps | data-platform | 12, 21 |
+| 25 | Platform as a Product | data-platform | 08, 22 |
 
 ## Módulo VII — Mathematical & Analytical Thinking
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 26 | Probability & Statistics | complementaria | — | no |
-| 27 | Mathematical Modeling & Simulation | complementaria | 26 | no |
-| 28 | Machine Learning Fundamentals | complementaria | 26 | no |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 26 | Probability & Statistics | complementaria | — |
+| 27 | Mathematical Modeling & Simulation | complementaria | 26 |
+| 28 | Machine Learning Fundamentals | complementaria | 26 |
 
 ## Módulo VIII — AI Engineering & AI-Assisted Development
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 29 | LLM Fundamentals | core | 02 | no |
-| 30 | AI-Assisted Software Engineering | core | 06, 29 | sí |
-| 31 | AI Systems Architecture | complementaria | 08, 30 | no |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 29 | LLM Fundamentals | core | 02 |
+| 30 | AI-Assisted Software Engineering | core | 06, 29 |
+| 31 | AI Systems Architecture | complementaria | 08, 30 |
 
 ## Módulo IX — Architecture & Engineering Judgment
 
-| # | Unidad | Track | Prerreq. | Curada |
-|---|--------|-------|----------|--------|
-| 32 | Requirements & Problem Framing | core | — | no |
-| 33 | System Design & Architectural Patterns | data-platform | 05, 18, 32 | no |
-| 34 | Systems Thinking & Technical Decision Making | core | 33 | no |
+| # | Unidad | Track | Prerreq. |
+|---|--------|-------|----------|
+| 32 | Requirements & Problem Framing | core | — |
+| 33 | System Design & Architectural Patterns | data-platform | 05, 18, 32 |
+| 34 | Systems Thinking & Technical Decision Making | core | 33 |
 
 ## Recorrido sugerido
 

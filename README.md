@@ -11,7 +11,7 @@ La premisa: con IA, los lenguajes y las tecnologías pierden peso como *objetivo
 - **Diagnóstico general**: mapa estimado de las 34 unidades para decidir por dónde empezar.
 - **Evaluación por unidad**: escalera de ejercicios (predicción, diagnóstico de código defectuoso, defensa de decisiones) que asigna un nivel con evidencia.
 - **Sesiones de estudio** guiadas, con ejercicios en un sandbox local (Python, DuckDB).
-- **8 unidades curadas** (06, 13, 14, 15, 16, 20, 22, 30) con ejercicios y claves de corrección; el resto trae rúbrica, preguntas de diagnóstico y semillas de ejercicios.
+- **Ejercicios con clave en todas las unidades**: 4 por unidad (Reasoning, Implementation, Diagnosis, Defense), con claves verificadas ejecutando el código cuando lo hay.
 - **7 proyectos integradores**.
 
 ## Cómo usarlo

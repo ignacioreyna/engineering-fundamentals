@@ -4,7 +4,7 @@ titulo: Performance Engineering
 modulo: III — Computer Systems
 track: core
 prerrequisitos: [09, 10]
-curada: false
+curada: true
 ---
 
 # 12 · Performance Engineering
@@ -57,7 +57,7 @@ Puede identificar por qué un programa es lento, formular hipótesis, medirlas y
 
 ### E1 — Diagnosis: la búsqueda cuadrática [sin IA]
 
-Escribir en el sandbox y pedir que explique por qué escala mal, antes de correrlo:
+Escribir en el sandbox y pedir que explique por qué escala mal, **antes** de correrlo:
 
 ```python
 def find_new_users(today, known):
@@ -68,27 +68,100 @@ def find_new_users(today, known):
     return new
 ```
 
-Medido con `known` como lista: ~0,7 s con 10.000 elementos, ~2,7 s con 20.000, ~11 s con 40.000. Con `known` como `set`, menos de 2 ms en todos los casos.
+Datos: `today` y `known` son listas de 10.000, 20.000 y 40.000 ids. **Preguntas:** ¿cómo crece el tiempo? ¿Cómo lo arreglás? ¿Y si `known` viniera de una query SQL?
 
-- *Qué buscar:* `in` sobre una lista es O(n) dentro de un loop O(n) → O(n²); el patrón de los tiempos (×4 al duplicar n) lo confirma; fix con `set`. Variación: "¿y si `known` viene de una query SQL?" (hacer el anti-join en la base).
+#### Clave
 
-### E2 — Reasoning: percentiles
+- `u not in known` sobre una lista es O(m) y está dentro de un loop de n → O(n·m), cuadrático si son del mismo tamaño. Duplicar n cuadruplica el tiempo.
+- Medido en el sandbox (Python 3.12): con lista, 0,56 s, 2,17 s y 8,55 s para 10k, 20k y 40k; con `known` convertido a `set`, menos de 1 ms en los tres casos. Los valores absolutos dependen de la máquina; la proporción (×4 al duplicar) no.
+- Fix: `known = set(known)` antes del loop (búsqueda O(1) en promedio).
+- Si `known` viene de la base: no traer la tabla a memoria, resolverlo con un anti-join en SQL (`not exists` o `left join ... where k.id is null`).
+- **L3:** identifica el O(n²) sin correrlo, lo confirma con la proporción de tiempos y aplica el `set`. **L4:** propone el anti-join, considera la memoria del `set` y cuándo conviene ordenar y hacer merge.
 
-Dar una muestra de 1.000 latencias donde 980 están entre 20 y 40 ms y 20 entre 2 y 3 s. Pedir que estime promedio, p50, p95 y p99 antes de calcularlos, y que diga cuál reportaría a quién.
+### E2 — Reasoning: percentiles de una distribución bimodal
 
-- *Qué buscar:* el promedio (~80 ms) no describe a nadie; p50 y p95 bajos, p99 en segundos; la cola es lo que el usuario sufre.
+Una muestra de 1.000 latencias: 980 valores equiespaciados entre 20 y 40 ms y 20 valores equiespaciados entre 2.000 y 3.000 ms (en numpy: `np.concatenate([np.linspace(20, 40, 980), np.linspace(2000, 3000, 20)])`).
+
+**Antes de calcular**, estimar el promedio, p50, p95, p98 y p99. Después calcularlos con `np.percentile` (interpolación lineal por defecto). ¿Qué reportarías y a quién?
+
+#### Clave
+
+- Calculado: promedio **79,4 ms**; p50 **30,2 ms**; p95 **39,4 ms**; p98 **79,2 ms**; p99 **2.474,2 ms**.
+- El promedio (79 ms) no describe a nadie: ningún request tardó eso. El p98 tampoco: cae en el hueco entre 40 ms y 2.000 ms, y la interpolación inventa un valor que no existe. Cerca de un hueco, los percentiles son inestables.
+- El 2% de los requests tarda 2-3 s. Eso es lo que sufre el usuario y lo que el promedio esconde.
+- Reportar p50 y p99 (o la fracción de requests por encima de un umbral, por ejemplo "2% tarda más de 1 s"), no el promedio.
+- **L3:** estima bien el orden de magnitud de cada percentil antes de calcular y explica por qué el promedio engaña. **L4:** lee la bimodalidad como dos poblaciones (cache miss, camino frío, un endpoint distinto) y propone investigar la causa en vez de resumir; sabe que los percentiles no se pueden promediar entre hosts o ventanas.
 
 ### E3 — Implementation: optimizar con método
 
-Dar un script lento (por ejemplo, que parsea un log grande con regex compiladas en cada línea, acumula en strings y hace lookups lineales). Pedir que lo optimice usando IA libremente, pero entregando: baseline, perfil (`cProfile` o `py-spy`), hipótesis con impacto predicho, cambios de a uno y medición después de cada cambio.
+En el sandbox, generar un log de 200.000 líneas:
 
-- *Qué buscar:* las hipótesis salen del perfil y no de la intuición; mide más de una corrida; reporta hipótesis que resultaron falsas.
+```python
+import random
+random.seed(42)
+ips = [f"10.0.{random.randint(0,255)}.{random.randint(0,255)}" for _ in range(20000)]
+with open("access.log", "w") as f:
+    for i in range(200000):
+        ip = random.choice(ips); st = random.choice([200, 200, 200, 200, 404, 500])
+        f.write(f'{ip} - - [30/Nov/2026:10:{i%60:02d}:00] "GET /api/v1/items/{i%997} HTTP/1.1" {st} {random.randint(100,5000)}\n')
+```
+
+Y este script lento:
+
+```python
+import re, sys
+def parse(path):
+    seen = []
+    report = ""
+    errors = 0
+    for line in open(path):
+        m = re.compile(r'^(\S+) .* "(\w+) (\S+) [^"]*" (\d{3}) (\d+)$').match(line)
+        if not m: continue
+        ip, status = m.group(1), int(m.group(4))
+        if ip not in seen:
+            seen.append(ip)
+        if status >= 500:
+            errors += 1
+            report += f"{ip} {m.group(3)}\n"
+    return len(seen), errors, len(report)
+print(parse(sys.argv[1]))
+```
+
+Optimizarlo usando IA libremente, pero entregando: baseline medido, perfil, hipótesis con impacto predicho, cambios **de a uno** con medición después de cada uno, y cuáles hipótesis resultaron falsas.
+
+#### Clave
+
+Medido en el sandbox (Python 3.12, mejor de 3 corridas):
+
+| Cambio aislado | Tiempo |
+|----------------|--------|
+| Baseline | 11,7 s |
+| Precompilar la regex fuera del loop | 11,6 s |
+| `"".join(partes)` en vez de `report +=` | 11,4 s |
+| `seen` como `set` | 0,15 s |
+| Los tres juntos | 0,12 s |
+
+- Dos de las tres hipótesis "obvias" son falsas en la práctica:
+  - `re` cachea los patrones compilados, así que `re.compile` dentro del loop es un lookup barato (~0,1 s en el perfil).
+  - CPython optimiza `str +=` en el lugar cuando hay una sola referencia. Igual `join` es lo idiomático, porque esa optimización no está garantizada en otras implementaciones.
+- El cuello real es `ip not in seen` sobre una lista que llega a ~17.000 elementos.
+- **Trampa del profiler:** `cProfile` atribuye ~12 s de *tottime* a `parse` y casi nada a otras funciones, porque `in` sobre una lista no es una llamada a función. Un profiler por función no lo muestra; hace falta uno por línea (por ejemplo `line_profiler`) o razonar sobre el código.
+- Resultado esperado: el mismo output `(17228, 33334, 1000952)` en todas las versiones. Optimizar sin verificar que el resultado no cambió no cuenta.
+- **L3:** llega al `set` con evidencia, mide cada cambio por separado y verifica el output. **L4:** reporta las hipótesis falsas y por qué fallaron, entiende la limitación del profiler por función y no aplica cambios que no movieron la aguja solo porque "deberían" ayudar.
 
 ### E4 — Defense: el cluster más grande
 
-Un equipo propone duplicar el tamaño de un warehouse o cluster porque "las queries están lentas". Pedir qué evidencia pediría antes y en qué casos duplicar no mejoraría nada.
+Un equipo propone duplicar el tamaño de un warehouse o cluster porque "las queries están lentas". **Preguntas:** ¿qué evidencia pedís antes? ¿En qué casos duplicar no mejora nada? ¿Cómo lo probarías barato?
 
-- *Qué buscar:* separar tiempo en cola, compilación y ejecución; si hay spill a disco, más memoria ayuda; si el problema es un join explosivo o falta de pruning, más recursos solo lo hacen más caro; medir costo por query además de latencia.
+#### Clave
+
+Una buena respuesta cubre:
+- **Descomponer el tiempo:** cola (esperando recursos), compilación y ejecución. Si el tiempo está en cola, el problema es concurrencia: más clusters en paralelo (escalar horizontal), no uno más grande.
+- **Spill a disco** (memoria insuficiente): ahí un tamaño mayor sí ayuda.
+- **Mal pruning, joins que explotan filas o full scans:** más recursos solo lo hacen más caro. Se arregla la query o el layout.
+- **Costo:** si el precio por hora escala linealmente con el tamaño, duplicar solo es neutro en costo si el tiempo baja a la mitad. Medir costo por query, no solo latencia.
+- **Experimento barato:** correr las queries lentas representativas una vez en el tamaño mayor y comparar tiempo × costo antes de cambiar el default.
+- **L3:** pide la descomposición del tiempo y distingue spill de mal pruning. **L4:** razona el costo marginal (tiempo × precio), propone el experimento y distingue escalar vertical de horizontal según la causa.
 
 ## Recursos
 

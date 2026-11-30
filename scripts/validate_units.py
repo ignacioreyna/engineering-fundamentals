@@ -54,8 +54,12 @@ def validate(path: Path) -> list[str]:
     for level in ["L0", "L1", "L2", "L3", "L4"]:
         if f"| {level} |" not in text:
             errors.append(f"rúbrica sin fila {level}")
-    if fm.get("curada") == "true" and "#### Clave" not in text:
-        errors.append("unidad curada sin ninguna '#### Clave'")
+    if fm.get("curada") == "true":
+        claves = text.count("#### Clave")
+        if claves < 4:
+            errors.append(f"unidad curada con {claves} '#### Clave' (mínimo 4)")
+        if "[sin IA]" not in text:
+            errors.append("unidad curada sin ejercicio '[sin IA]'")
     return errors
 
 

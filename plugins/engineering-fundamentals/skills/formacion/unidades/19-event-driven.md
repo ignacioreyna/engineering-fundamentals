@@ -4,7 +4,7 @@ titulo: Event-Driven Architecture
 modulo: V — Distributed Systems
 track: data-platform
 prerrequisitos: [08, 18]
-curada: false
+curada: true
 ---
 
 # 19 · Event-Driven Architecture
@@ -55,9 +55,9 @@ Puede diseñar una comunicación asíncrona tolerante a fallos sin asumir garant
 
 ## Ejercicios
 
-### E1 — Reasoning: dónde se pierde o duplica
+### E1 — Reasoning: dónde se pierde o se duplica [sin IA]
 
-Dar este consumidor de una cola con visibility timeout de 30 s:
+Consumidor de una cola con visibility timeout de 30 s:
 
 ```text
 loop:
@@ -66,27 +66,70 @@ loop:
   queue.delete(msg)
 ```
 
-Pedir qué pasa cuando el pago tarda 40 s, y qué pasa si el proceso muere entre `charge_customer` y `delete`.
+**Preguntas:** ¿qué pasa cuando el pago tarda 40 s? ¿Y si el proceso muere entre `charge_customer` y `delete`? ¿Hay algún caso donde se pierda un cobro?
 
-- *Qué buscar:* a los 30 s el mensaje vuelve a ser visible y otro consumidor cobra de nuevo; si muere antes del delete, también se reprocesa. Correcciones: idempotency key hacia el proveedor (order_id), registro de cobros procesados, extender el visibility timeout mientras se procesa.
+#### Clave
 
-### E2 — Diagnosis: consumidor no idempotente [sin IA]
+- **Pago de 40 s:** a los 30 s el mensaje vuelve a ser visible y otro consumidor lo recibe y **cobra de nuevo**. Cuando el primero termina, su `delete` puede fallar o borrar con un handle vencido.
+- **Muerte entre cobro y delete:** el mensaje reaparece y se cobra otra vez. Es at-least-once: el duplicado es el comportamiento esperado, no un bug de la cola.
+- **¿Se pierde algo?** Con este orden (procesar y después borrar), no. Si se borrara antes de procesar, una caída después del borrado perdería el cobro (at-most-once).
+- **Correcciones:**
+  - idempotency key hacia el proveedor (`order_id`), para que el segundo cobro sea un no-op;
+  - registro local de cobros procesados;
+  - extender el visibility timeout mientras se procesa, o fijarlo por encima del peor caso.
+- **L3:** encuentra los dos caminos de duplicación y propone la idempotency key. **L4:** explica por qué ajustar el timeout no alcanza solo (siempre puede haber una pausa más larga) y que la idempotencia del efecto externo es la defensa real.
 
-Un consumidor de `PaymentApproved` hace `UPDATE balances SET amount = amount + :x WHERE user_id = :u`. Tras un rebalanceo del consumer group, algunos saldos quedan inflados. Pedir causa y corrección.
+### E2 — Diagnosis: saldos inflados después de un rebalanceo
 
-- *Qué buscar:* rebalanceo + at-least-once → reprocesamiento de mensajes ya aplicados; la operación no es idempotente. Fix: tabla de eventos procesados (event_id único) en la misma transacción que el update, o modelar el saldo como suma de movimientos con clave única.
+Consumidor de eventos `PaymentApproved` en un consumer group:
+
+```python
+for msg in consumer:
+    db.execute("update balances set amount = amount + ? where user_id = ?",
+               (msg.amount, msg.user_id))
+    db.commit()
+    # el offset se confirma automáticamente cada 5 s
+```
+
+Llegan 10 eventos de 100 cada uno, alternados entre `u1` y `u2` (`e0`..`e9`; los impares son de `u1`). Hay un rebalanceo justo después de procesar `e7`, y el último offset confirmado era el de `e4`: `e5`, `e6` y `e7` se reentregan. **Preguntas:** ¿qué saldos quedan? ¿Por qué? ¿Cómo lo corregís?
+
+#### Clave
+
+- Esperado: `u1` = 500, `u2` = 500. Obtenido (simulado en el sandbox con SQLite): **`u1` = 700, `u2` = 600**. Se reaplicaron `e5` y `e7` (de `u1`) y `e6` (de `u2`).
+- Causa: entrega at-least-once (el offset confirmado va atrasado respecto de lo procesado) más una operación **no idempotente** (`amount + x`).
+- Fix verificado: tabla `processed(event_id primary key)` escrita **en la misma transacción** que el update; si el insert viola la clave, el evento ya se aplicó y se saltea. Resultado: 500 / 500.
+- Alternativas: guardar el offset en la misma base y transacción que el efecto, o modelar el saldo como suma de movimientos con `event_id` único.
+- **L3:** calcula los saldos, identifica at-least-once más no idempotencia y propone la tabla de procesados en la misma transacción. **L4:** explica por qué la tabla de procesados fuera de la transacción no alcanza (una caída entre ambas escrituras) y qué pasa si el mismo evento llega a dos consumidores a la vez.
 
 ### E3 — Implementation: outbox
 
-En el sandbox, con SQLite, implementar un servicio que crea órdenes y una tabla `outbox` escrita en la misma transacción, más un relay que lee la outbox y "publica" a un archivo o a una cola en memoria, marcando lo publicado. Simular una caída del relay después de publicar y antes de marcar. Se puede usar IA.
+En el sandbox, con SQLite: un servicio crea 5 órdenes. Implementar dos versiones:
 
-- *Qué buscar:* demuestra que no se pierden eventos y que sí puede haber duplicados; consumidor de prueba que deduplica por id de evento.
+1. **Dual write:** commit de la orden y después "publicar" el evento a una cola en memoria. Simular que el proceso muere después del commit de la orden 3 y antes de publicar.
+2. **Outbox:** la orden y una fila en `outbox` en la misma transacción, más un relay que lee la outbox, publica y marca como publicado. Simular que el relay muere después de publicar el evento 3 y antes de marcarlo, y después se reinicia.
+
+Comparar órdenes, eventos publicados y lo que ve un consumidor que deduplica por id. Se puede usar IA.
+
+#### Clave
+
+- **Dual write** (verificado): 5 órdenes, eventos publicados `[1, 2, 4, 5]` → **la orden 3 no tiene evento** y nada lo va a recuperar.
+- **Outbox** (verificado): la cola recibe `[1, 2, 3, 3, 4, 5]`. No se pierde nada, pero el 3 se publica dos veces. El consumidor que deduplica por `event_id` procesa `[1, 2, 3, 4, 5]`.
+- Conclusión: el outbox cambia "puede perderse" por "puede duplicarse", así que los consumidores tienen que ser idempotentes (E2).
+- **L3:** implementa ambas versiones, muestra la pérdida del dual write y el duplicado del outbox, y deduplica en el consumidor. **L4:** discute el relay por polling vs. CDC (por ejemplo Debezium leyendo el log de la base), el orden por agregado, y la limpieza de la tabla outbox.
 
 ### E4 — Defense: ¿evento o llamada síncrona?
 
-Un servicio de onboarding necesita que, al registrarse un usuario, se cree su billetera, se le envíe un email y se actualice un modelo analítico. Pedir qué haría síncrono y qué asíncrono, y qué pasa si cada consumidor falla.
+Al registrarse un usuario, un servicio de onboarding tiene que crear su billetera, enviarle un email de bienvenida y actualizar un modelo analítico. **Pedir qué haría síncrono y qué asíncrono, y qué pasa si cada parte falla.**
 
-- *Qué buscar:* la billetera puede ser parte del flujo crítico (síncrono o con garantía fuerte); email y analítica asíncronos vía evento; contrato del evento versionado; cada consumidor idempotente y con DLQ; quién se entera si un consumidor queda atrasado.
+#### Clave
+
+Una buena respuesta cubre:
+- **Billetera:** parte del flujo crítico. Si el usuario no puede operar sin ella, se crea de forma síncrona o con una garantía fuerte (misma transacción, o saga con compensación), y el registro no se confirma como completo si falla.
+- **Email y analítica:** asíncronos, vía un evento `UserRegistered` publicado con outbox. Que fallen no debe impedir el registro.
+- **Contrato del evento:** versionado, con los campos que los consumidores necesitan y sin acoplarlos al modelo interno.
+- **Consumidores** idempotentes, con reintentos acotados y DLQ.
+- **Observabilidad:** quién se entera si un consumidor queda atrasado (lag del consumer group, edad del mensaje más viejo).
+- **L3:** separa crítico de no crítico y justifica qué pasa ante cada falla. **L4:** elige el mecanismo de consistencia para la billetera, diseña el contrato del evento y define cómo se detecta y recupera un consumidor atrasado.
 
 ## Recursos
 

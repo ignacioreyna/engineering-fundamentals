@@ -4,7 +4,7 @@ titulo: Problem Solving & Computational Thinking
 modulo: I — Computational Foundations
 track: core
 prerrequisitos: []
-curada: false
+curada: true
 ---
 
 # 01 · Problem Solving & Computational Thinking
@@ -50,29 +50,125 @@ Puede transformar un problema ambiguo en un algoritmo verificable sin depender d
 
 ## Ejercicios
 
-### E1 — Reasoning: trazar un algoritmo [sin IA]
+### E1 — Reasoning: trazar una búsqueda binaria [sin IA]
 
-Dar a la persona un algoritmo de pocas líneas en pseudocódigo (ej. búsqueda binaria con `lo <= hi` y `mid = (lo + hi) // 2`) y una entrada concreta. Pedir: los valores de `lo`, `hi`, `mid` en cada iteración, el resultado, y el invariante que lo hace correcto.
+```python
+def busqueda(xs, objetivo):
+    lo, hi = 0, len(xs) - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if xs[mid] == objetivo:
+            return mid
+        if xs[mid] < objetivo:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return -1
+```
 
-*Qué buscar:* traza correcta; invariante "si el elemento está, está en `[lo, hi]`"; ver qué pasa si se cambia `lo = mid + 1` por `lo = mid` (ciclo infinito).
+Con `xs = [3, 8, 15, 21, 34, 42, 57]` y `objetivo = 40`:
 
-### E2 — Diagnosis: off-by-one
+1. Escribí `lo`, `hi`, `mid` y `xs[mid]` en cada iteración, y el resultado.
+2. ¿Cuál es el invariante que hace correcto al algoritmo?
+3. Si se cambia `lo = mid + 1` por `lo = mid`, ¿qué pasa con esta misma entrada?
 
-Mostrar una función de ventana deslizante (ej. "suma de cada ventana de k elementos") con un error de borde en el rango del `for`. Pedir encontrar el input mínimo que la rompe y el fix.
+#### Clave
 
-*Qué buscar:* que pruebe con `k = len(lista)` y `k = 1`; que razone sobre el rango y no que pruebe al azar.
+1. Traza:
 
-### E3 — Implementation: de ambiguo a especificado
+   | Iteración | lo | hi | mid | xs[mid] | Acción |
+   |-----------|----|----|-----|---------|--------|
+   | 1 | 0 | 6 | 3 | 21 | 21 < 40 → lo = 4 |
+   | 2 | 4 | 6 | 5 | 42 | 42 > 40 → hi = 4 |
+   | 3 | 4 | 4 | 4 | 34 | 34 < 40 → lo = 5 |
 
-Problema: "detectar sesiones de usuario a partir de un log de eventos `(user_id, timestamp)`". La persona debe primero escribir la especificación (qué es una sesión, parámetros, pre/postcondiciones, 5 casos de prueba con resultado esperado) y recién después implementarla, con IA si quiere.
+   Con lo = 5 > hi = 4 sale del loop y devuelve -1.
+2. Invariante: "si `objetivo` está en `xs`, está en `xs[lo..hi]`". Vale al inicio (todo el rango) y cada rama lo preserva porque `xs` está ordenada. Termina porque `hi - lo` decrece estrictamente en cada iteración.
+3. Ciclo infinito: en la iteración 4 queda `lo = hi = 4`, `mid = 4`, 34 < 40, `lo = mid = 4`, y el estado no cambia nunca más. Con `lo = mid` el rango deja de achicarse cuando `hi - lo <= 1`.
 
-*Qué buscar:* definición explícita (gap de inactividad de N minutos), qué pasa con eventos desordenados o del mismo timestamp, casos de prueba escritos antes del código. La implementación importa menos que la especificación.
+- **L3:** traza correcta, invariante enunciado y el ciclo infinito explicado por "el rango no decrece".
+- **L4:** además argumenta terminación en general (función de variante `hi - lo`) y nota que la versión rota también cuelga buscando cualquier valor mayor al último `xs[mid]` cuando el rango queda de uno o dos elementos.
 
-### E4 — Defense: iterativo vs. recursivo
+### E2 — Diagnosis: el promedio móvil que pierde el último día
 
-Sobre su solución de E3 o del aplanado recursivo: ¿cuándo cambiarías recursión por iteración? ¿Qué pasa con 100.000 niveles o 10 millones de eventos?
+El reporte de ventas con suma móvil de 7 días nunca muestra el último día. La función:
 
-*Qué buscar:* límites de pila, memoria, legibilidad; la recursión expresa la estructura del problema y la iteración controla los recursos.
+```python
+def sumas_ventana(xs, k):
+    res = []
+    for i in range(len(xs) - k):
+        res.append(sum(xs[i:i + k]))
+    return res
+```
+
+Pedidos: (a) el input más chico que demuestra el bug, (b) la causa, (c) el fix, (d) las precondiciones que debería declarar la función.
+
+#### Clave
+
+- (a) `sumas_ventana([5], 1)` devuelve `[]` y debería devolver `[5]`. También `sumas_ventana([1, 2, 3, 4], 2)` devuelve `[3, 5]` en vez de `[3, 5, 7]`.
+- (b) Hay `len(xs) - k + 1` ventanas; el `range` genera una menos. La última ventana empieza en `len(xs) - k`, que `range` excluye.
+- (c) `range(len(xs) - k + 1)`.
+- (d) `1 <= k <= len(xs)`. Sin esa precondición, con el fix y `k = 0` devuelve `[0, 0, 0]` para una lista de 2 elementos, que no tiene sentido; con `k > len(xs)` devuelve `[]`.
+- **L3:** encuentra el input mínimo razonando sobre la cantidad de ventanas (no probando al azar) y declara la precondición.
+- **L4:** además señala que `sum(xs[i:i+k])` es O(n·k) y propone la suma acumulada O(n) (sumar el que entra y restar el que sale).
+
+### E3 — Implementation: de "sesiones" a especificación
+
+Problema: "a partir de un log de eventos `(user_id, timestamp)`, calcular las sesiones de cada usuario". Antes de escribir código:
+
+1. Escribí la especificación: qué es una sesión, parámetros, precondiciones y postcondición (qué devuelve).
+2. Escribí al menos 5 casos de prueba con su resultado esperado.
+
+Recién después implementala (con IA si querés) y hacé pasar los casos.
+
+#### Clave
+
+Especificación de referencia (otras son válidas si son explícitas):
+
+- Una sesión es una secuencia de eventos del mismo usuario donde la distancia entre eventos consecutivos es **menor o igual** a un `gap` (parámetro, default 30 minutos).
+- Entrada: eventos en cualquier orden, posiblemente con timestamps repetidos. Salida: lista de `(user_id, inicio, fin)` ordenada.
+- Los usuarios no se mezclan; eventos con el mismo timestamp caen en la misma sesión.
+
+Casos (gap = 30 min), verificados con la implementación de referencia:
+
+| Caso | Entrada | Sesiones esperadas |
+|------|---------|--------------------|
+| Vacío | `[]` | `[]` |
+| Un evento | `a 10:00` | `a 10:00-10:00` |
+| Borde exacto | `a 10:00, a 10:30` | `a 10:00-10:30` (una sesión, por el `<=`) |
+| Borde + 1 | `a 10:00, a 10:31` | dos sesiones |
+| Desordenado | `a 10:20, a 10:00, a 11:00` | `a 10:00-10:20`, `a 11:00-11:00` |
+| Mismo ts | `a 10:00, a 10:00` | `a 10:00-10:00` |
+| Dos usuarios intercalados | `a 10:00, b 10:10, a 10:45` | `a 10:00-10:00`, `a 10:45-10:45`, `b 10:10-10:10` |
+
+Implementación de referencia: ordenar por `(user_id, ts)`, recorrer guardando la sesión abierta por usuario y cerrarla cuando `ts - ultimo > gap`.
+
+- **L3:** la especificación decide explícitamente el borde (`<` vs `<=`), el desorden y la separación por usuario, y los casos se escribieron antes del código.
+- **L4:** además discute qué pasa con un usuario cuya sesión cruza la medianoche o el límite de una corrida incremental (conexión con la unidad 16).
+
+### E4 — Defense: recursión o iteración
+
+```python
+def aplanar(x):
+    if not isinstance(x, list):
+        return [x]
+    out = []
+    for e in x:
+        out.extend(aplanar(e))
+    return out
+```
+
+Preguntas: ¿cuál es el caso base y por qué termina? ¿Qué pasa con una lista anidada 100.000 niveles? ¿Cuándo cambiarías a iteración y cómo?
+
+#### Clave
+
+Puntos que una buena respuesta cubre:
+
+- Caso base: un elemento que no es lista. Termina porque cada llamada recibe una estructura estrictamente menos profunda.
+- Con 100.000 niveles falla con `RecursionError` (en CPython el límite por defecto es 1000, consultable con `sys.getrecursionlimit()`). Subir el límite es frágil: puede reventar la pila del proceso.
+- Versión iterativa con pila explícita de iteradores: maneja 100.000 niveles sin problema y preserva el orden. Verificado: devuelve los 100.000 elementos en orden.
+- La recursión expresa mejor la estructura del problema; la iteración da control sobre los recursos. Se cambia cuando la profundidad depende de datos externos y no está acotada.
+- **L4:** menciona que Python no optimiza la recursión de cola y que la misma tensión aparece en SQL con CTEs recursivas (límites de profundidad).
 
 ## Recursos
 

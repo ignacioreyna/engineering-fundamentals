@@ -4,7 +4,7 @@ titulo: Programming Paradigms
 modulo: I — Computational Foundations
 track: core
 prerrequisitos: [1]
-curada: false
+curada: true
 ---
 
 # 03 · Programming Paradigms
@@ -53,27 +53,102 @@ Puede resolver un mismo problema utilizando distintos paradigmas y explicar las 
 
 ### E1 — Reasoning: predecir mutaciones [sin IA]
 
-Dar un fragmento con aliasing (dos variables que apuntan a la misma lista o dict, una función que modifica su argumento) y pedir el estado final de cada variable.
+¿Qué imprime cada `print`?
 
-*Qué buscar:* distinguir referencia de copia; copia superficial vs. profunda.
+```python
+def normalizar(registro):
+    registro["email"] = registro["email"].lower()
+    return registro
 
-### E2 — Diagnosis: estado compartido
+original = {"id": 1, "email": "Ana@Mail.com", "tags": ["vip"]}
+copia = dict(original)
+copia["tags"].append("nuevo")
+resultado = normalizar(original)
+resultado["id"] = 99
+print(original)
+print(copia)
+print(resultado is original)
+```
 
-Mostrar una clase con un atributo de clase mutable (`items = []` a nivel de clase) usado como si fuera de instancia, con dos instancias que "se pisan". Pedir causa y fix.
+#### Clave
 
-*Qué buscar:* atributo de clase compartido entre instancias; inicializar en `__init__`.
+```
+{'id': 99, 'email': 'ana@mail.com', 'tags': ['vip', 'nuevo']}
+{'id': 1, 'email': 'Ana@Mail.com', 'tags': ['vip', 'nuevo']}
+True
+```
 
-### E3 — Implementation: tres versiones
+- `dict(original)` es una copia **superficial**: `copia` tiene sus propias claves, pero `tags` es la misma lista. Agregar a `copia["tags"]` modifica también `original["tags"]`.
+- `normalizar` muta su argumento y devuelve el mismo objeto: `resultado` es `original`, así que `resultado["id"] = 99` cambia `original`.
+- `copia` conserva `id` 1 y el email sin normalizar porque esas claves sí se copiaron.
+- **L3:** las tres líneas bien, explicando copia superficial y aliasing.
+- **L4:** propone la versión sin side effects (`return {**registro, "email": registro["email"].lower()}`) y menciona `copy.deepcopy` o estructuras inmutables como alternativas, con su costo.
 
-Resolver "a partir de una lista de transacciones, devolver los 3 clientes con mayor monto en el último mes" en estilo imperativo, funcional (sin mutación) y SQL (DuckDB). Verificar que las tres dan lo mismo.
+### E2 — Diagnosis: carritos que se pisan
 
-*Qué buscar:* equivalencia verificada con un test, no a ojo; la versión funcional sin mutar estructuras.
+```python
+class Carrito:
+    items = []
 
-### E4 — Defense: elegir
+    def agregar(self, item):
+        self.items.append(item)
+        return self
 
-Sobre E3: ¿cuál llevarías a producción si los datos fueran 10 MB? ¿Y 10 TB? ¿Y si la lógica cambiara todas las semanas?
+    def total_items(self):
+        return len(self.items)
 
-*Qué buscar:* tamaño → motor declarativo que paraleliza; cambios frecuentes → la versión más legible y testeable; argumentos, no gustos.
+a = Carrito().agregar("pan")
+b = Carrito().agregar("leche").agregar("yerba")
+print(a.total_items(), b.total_items())
+```
+
+Se espera `1 2`. ¿Qué imprime, por qué, y cómo se arregla?
+
+#### Clave
+
+- Imprime `3 3`. `items = []` es un atributo **de clase**: se evalúa una vez y todas las instancias comparten la misma lista. `self.items.append` no crea un atributo de instancia, muta el de la clase.
+- Fix: inicializar en `__init__` (`self.items = []`). Verificado: imprime `1 2`.
+- Mismo mecanismo que el argumento por defecto mutable (`def f(x, lista=[])`).
+- **L3:** causa y fix.
+- **L4:** conecta con el argumento por defecto mutable y propone un diseño inmutable (agregar devuelve un carrito nuevo) explicando cuándo conviene.
+
+### E3 — Implementation: un problema, tres paradigmas
+
+Dada una lista de transacciones `(cliente, monto, fecha)` y una fecha de referencia `ref`, devolver los 3 clientes con mayor monto total en los 30 días anteriores a `ref` (`ref - 30 días <= fecha < ref`). Empates: por nombre de cliente ascendente.
+
+Implementarlo tres veces: imperativo (loop y dict), funcional (sin mutar estructuras: `filter`, `reduce`, `sorted`) y declarativo (SQL en DuckDB). Escribir un test que verifique que las tres dan lo mismo sobre datos generados al azar, incluyendo una transacción justo en el borde de la ventana.
+
+#### Clave
+
+Referencia SQL:
+
+```sql
+select cliente
+from tx
+where fecha >= ? and fecha < ?
+group by cliente
+order by sum(monto) desc, cliente
+limit 3;
+```
+
+- Verificado con 300 transacciones aleatorias más dos en los bordes (`ref - 30` incluida, `ref - 31` excluida): las tres versiones devuelven el mismo top 3.
+- Trampas que la clave espera ver resueltas: la ventana semiabierta definida igual en las tres versiones, el desempate explícito (sin él, el orden entre empatados depende de cada implementación) y la comparación por test, no a ojo.
+- **L3:** tres versiones equivalentes verificadas por un test con casos de borde.
+- **L4:** nota que la versión funcional con `reduce` y `{**acc, ...}` copia el dict en cada paso (O(n·k)) y que sumar floats en distinto orden puede dar diferencias mínimas que cambien un empate, y propone `Decimal` o centavos enteros.
+
+### E4 — Defense: cuál llevarías a producción
+
+Sobre E3: ¿cuál de las tres versiones llevarías a producción si los datos fueran 10 MB? ¿Y 10 TB? ¿Y si la regla de negocio cambiara todas las semanas?
+
+#### Clave
+
+Puntos que una buena respuesta cubre:
+
+- **10 MB:** cualquiera sirve. Se elige por legibilidad y por dónde viven los datos; si ya están en una base, SQL evita moverlos.
+- **10 TB:** la declarativa. Le dice al motor *qué* calcular y el motor decide *cómo* (paralelismo, pruning, spill). Las versiones en Python sobre una lista en memoria no escalan.
+- **Reglas que cambian seguido:** la versión más testeable y legible, con la lógica separada en funciones puras o en un modelo SQL con tests. La funcional facilita testear piezas aisladas.
+- Los motores distribuidos (Spark) exigen funciones puras porque las ejecutan en otras máquinas y las reintentan. El paradigma funcional no es una preferencia estética ahí.
+- **L4:** argumentos atados a tamaño, ubicación de los datos y frecuencia de cambio, no a gustos.
 
 ## Recursos
 

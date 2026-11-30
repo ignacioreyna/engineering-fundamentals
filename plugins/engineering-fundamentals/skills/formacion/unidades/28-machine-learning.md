@@ -4,7 +4,7 @@ titulo: Machine Learning Fundamentals
 modulo: VII — Mathematical & Analytical Thinking
 track: complementaria
 prerrequisitos: [26]
-curada: false
+curada: true
 ---
 
 # 28 · Machine Learning Fundamentals
@@ -53,29 +53,84 @@ Puede evaluar si un modelo predictivo es adecuado para un problema y si su metod
 
 ## Ejercicios
 
-### E1 — Reasoning: la feature demasiado buena
+### E1 — Reasoning: la feature demasiado buena [sin IA]
 
-Dataset de préstamos con target `default` (sí/no). Una feature, `dias_de_mora_max`, da por sí sola AUC 0,98. **¿Qué pasa y cómo lo verificás?**
+Dataset de préstamos con target `default` (sí/no), para un modelo que decide si otorgar el préstamo al momento de la solicitud. Features: `ingreso_declarado`, `antiguedad_laboral`, `cantidad_consultas_bureau_30d`, `dias_de_mora_max`, `monto_solicitado`. La feature `dias_de_mora_max` da por sí sola AUC 0,98. **¿Qué pasa, cómo lo verificás y qué hacés con las demás features?**
 
-**Qué buscar:** target leakage: la mora se observa después de otorgar el préstamo, que es cuando el modelo tendría que decidir. Verificar el momento de cálculo de cada feature respecto del momento de predicción (point-in-time correctness).
+#### Clave
 
-### E2 — Diagnosis: el split que miente
+- Target leakage: los días de mora se observan *después* de otorgar el préstamo, que es justamente lo que el modelo tiene que predecir. En producción, al momento de decidir, esa feature no existe (o vale 0 para todos).
+- Verificación: para cada feature, establecer en qué momento se calcula respecto del momento de predicción (point-in-time correctness). Una métrica "demasiado buena" es una señal de alarma, no un logro.
+- Las demás: `cantidad_consultas_bureau_30d` también puede filtrar si la ventana de 30 días se calcula hacia adelante o incluye consultas posteriores a la solicitud. Hay que revisarla igual.
+- **L3:** identifica el leakage, explica por qué el modelo fallaría en producción y propone la verificación temporal.
+- **L4:** generaliza a un proceso: construir las features con un "as of" explícito (feature store o snapshots point-in-time) y validar con un split temporal; revisa todas las features, no solo la sospechosa.
 
-En el sandbox, generar un dataset sintético de eventos por usuario con una tendencia temporal (la tasa del target sube con el tiempo) y varias filas por usuario. Entrenar un modelo con split aleatorio y otro con split temporal (entrenar en meses 1-9, testear en 10-12). Comparar métricas y explicar la diferencia.
+### E2 — Diagnosis: el pipeline que aprende ruido
 
-**Qué buscar:** el split aleatorio sobreestima el desempeño (mismo usuario en ambos lados, información del futuro). L3 elige el split temporal y además agrupa por usuario.
+Este código evalúa un clasificador sobre un dataset de 200 filas y 5.000 features. Los datos son ruido puro: las features y el target son aleatorios e independientes.
 
-### E3 — Implementation: ¿regla o modelo?
+```python
+import numpy as np
+from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
 
-Para un problema de clasificación chico (por ejemplo, detectar transacciones duplicadas o tickets urgentes), construir primero una regla simple y medirla; después un modelo; comparar en el mismo test temporal con la métrica que importa para el negocio.
+rng = np.random.default_rng(0)
+X = rng.normal(size=(200, 5000))
+y = rng.integers(0, 2, size=200)
 
-**Qué buscar:** baseline primero, la misma evaluación para ambos, y una decisión argumentada que incluya costo de mantenimiento, no solo la métrica.
+X_sel = SelectKBest(f_classif, k=20).fit_transform(X, y)
+score = cross_val_score(LogisticRegression(max_iter=1000), X_sel, y, cv=5).mean()
+print(f"accuracy: {score:.3f}")
+```
+
+1. Antes de correrlo: ¿qué accuracy debería dar un modelo sobre ruido puro?
+2. Correrlo (`uv run --with numpy,scikit-learn python`). ¿Qué da y por qué?
+3. Corregirlo y mostrar el resultado corregido.
+
+#### Clave
+
+- Sobre ruido puro, lo esperable es ≈ 0,5.
+- El código imprime ≈ 0,795. La selección de features se hizo con *todo* el dataset, incluidas las filas que después usa cada fold como test. Entre 5.000 features aleatorias, algunas correlacionan con `y` por azar en estas 200 filas; el selector elige esas, y la validación cruzada mide un patrón que solo existe en esta muestra.
+- Corrección: meter la selección dentro del pipeline para que se ajuste solo con el train de cada fold:
+  ```python
+  from sklearn.pipeline import make_pipeline
+  pipe = make_pipeline(SelectKBest(f_classif, k=20), LogisticRegression(max_iter=1000))
+  score = cross_val_score(pipe, X, y, cv=5).mean()   # ≈ 0,510
+  ```
+- **L3:** predice ≈ 0,5, encuentra la causa y corrige con un pipeline.
+- **L4:** generaliza: todo lo que "aprende" de los datos (escalado, imputación, target encoding, oversampling, selección de hiperparámetros) va dentro del fold; para elegir hiperparámetros y además estimar desempeño hace falta validación cruzada anidada o un test set intocado.
+
+### E3 — Implementation: el split que miente
+
+En el sandbox, generar un dataset sintético de 12 meses con 3.000 eventos por mes, dos features `x1`, `x2` normales estándar y el mes como feature. El target se genera con logit = w·x1 + 0,8·x2, donde w = 1,5 en los meses 1 a 9 y w = −0,5 en los meses 10 a 12 (en el mes 10 cambia una política y se invierte la relación). Usar `default_rng(3)` y `HistGradientBoostingClassifier(random_state=0)`.
+
+1. Entrenar y evaluar con split aleatorio 75/25 (`random_state=0`). Reportar AUC.
+2. Entrenar en meses 1 a 9 y evaluar en 10 a 12. Reportar AUC.
+3. Explicar la diferencia y cuál de las dos cifras le reportarías a quien va a usar el modelo.
+
+#### Clave
+
+- Split aleatorio: AUC ≈ 0,81. Split temporal: AUC ≈ 0,48 (peor que tirar una moneda).
+- El split aleatorio mete filas de los meses 10 a 12 en el train: el modelo aprende la relación nueva usando el mes como feature. En producción nunca se tienen datos del futuro, así que esa cifra es inalcanzable.
+- La cifra honesta es la temporal: evalúa como se va a usar el modelo (entrenar con el pasado, predecir el futuro).
+- **L3:** implementa ambos splits, obtiene la diferencia y elige el temporal con la justificación correcta.
+- **L4:** agrega que, si hay varias filas por entidad (usuario, comercio), además hay que agrupar por entidad; propone backtesting con ventanas móviles en lugar de un único corte, y observa que un cambio de régimen como este requiere monitoreo y reentrenamiento, no un mejor split.
 
 ### E4 — Defense: el modelo en producción
 
-Un modelo de scoring lleva un año en producción sin reentrenar. Diseñá cómo detectarías que se degradó y qué harías al detectarlo.
+Un modelo de scoring de riesgo lleva un año en producción sin reentrenar. Las etiquetas reales (si el cliente pagó o no) llegan 90 días después de cada predicción. **Diseñá cómo detectarías que se degradó y qué harías al detectarlo.**
 
-**Qué buscar:** monitoreo de inputs y scores, evaluación cuando llegan etiquetas, umbrales de alerta, política de reentrenamiento, versionado de modelo y datos, rollback.
+#### Clave
+
+Una buena respuesta cubre:
+
+- **Señales tempranas (sin etiquetas):** drift en la distribución de las features de entrada y de los scores (por ejemplo PSI o tests de distribución contra la ventana de entrenamiento), tasa de nulos o valores fuera de rango, cambios en la proporción de decisiones.
+- **Señales con etiquetas:** cuando llegan, desempeño por cohorte de predicción (AUC, calibración); aceptar que hay 90 días de ceguera y usar proxies (mora temprana) si existen.
+- **Umbrales y alertas** acordados de antemano, con dueño.
+- **Respuesta:** reentrenar con datos recientes, validado con split temporal contra el modelo vigente (champion/challenger); rollback si empeora; versionado de modelo, datos y código de features.
+- **Política explícita:** reentrenamiento periódico o por disparador, y qué decisiones pasan a revisión humana mientras tanto.
+- **L4:** distingue data drift de concept drift (el primero se ve en las features, el segundo solo con etiquetas) y dimensiona el costo de equivocarse en cada dirección para fijar umbrales.
 
 ## Recursos
 

@@ -4,7 +4,7 @@ titulo: Computer Architecture & Operating Systems
 modulo: III — Computer Systems
 track: core
 prerrequisitos: [02]
-curada: false
+curada: true
 ---
 
 # 09 · Computer Architecture & Operating Systems
@@ -55,29 +55,151 @@ Puede explicar qué recursos consume un programa durante su ejecución e identif
 
 ## Ejercicios
 
-### E1 — Reasoning: recorrido por filas vs. por columnas
+### E1 — Reasoning: filas vs. columnas [sin IA]
 
-Dar una matriz de 10.000 × 10.000 `float64` en C (o NumPy, con un loop en Numba o C) y dos loops que suman todos los elementos: uno recorre por filas y otro por columnas. Pedir que prediga cuál es más rápido y por cuánto **antes** de medirlo. Después medir en el sandbox.
+```python
+import time
+import numpy as np
 
-- *Qué buscar:* el layout row-major hace que el recorrido por filas use líneas de caché completas y el prefetcher; por columnas, cada acceso salta 80 KB. La diferencia suele ser de varias veces. L3: lo explica por la jerarquía de memoria, no por "el orden del loop".
+n = 5000
+a = np.random.default_rng(0).random((n, n))  # float64, orden C (row-major)
+
+def by_rows(a):
+    return sum(a[i, :].sum() for i in range(a.shape[0]))
+
+def by_cols(a):
+    return sum(a[:, j].sum() for j in range(a.shape[1]))
+
+for f in (by_rows, by_cols):
+    t = time.perf_counter(); f(a); print(f.__name__, round(time.perf_counter() - t, 3), "s")
+print("stride bytes:", a.strides)
+```
+
+Antes de correrlo: ¿cuál de las dos funciones es más rápida y por cuánto, aproximadamente? ¿Por qué? Después medir en el sandbox (`uv run --with numpy python rowcol.py`).
+
+#### Clave
+
+- `by_rows` es más rápida, varias veces. En una medición en una laptop: ~0,01-0,02 s contra ~0,07 s. El número exacto depende de la máquina; el orden no. Las dos hacen las mismas sumas y la misma cantidad de llamadas.
+- **Por qué:** NumPy guarda la matriz en orden C (row-major); `a.strides` es `(40000, 8)`. Una fila son 40 KB contiguos: cada línea de caché de 64 bytes trae 8 valores útiles y el prefetcher anticipa los siguientes. Una columna salta 40.000 bytes entre elementos: de cada línea de caché se usan 8 bytes y el resto se descarta.
+- **L3:** predice el ganador y lo explica por el layout en memoria y las líneas de caché, no por "el orden del loop".
+- **L4:** conecta el principio con otras escalas: almacenamiento columnar vs. por filas, o por qué con una matriz en orden Fortran (`order="F"`, column-major) el resultado se invierte.
 
 ### E2 — Diagnosis: el ETL que muere por memoria
 
-Un ETL en Python lee una tabla con `cursor.fetchall()`, construye una lista de diccionarios, la transforma y la escribe a Parquet. Con 2 millones de filas anda; con 20 millones el proceso desaparece sin traceback. Pedir diagnóstico y fix.
+Un ETL lee una tabla de SQLite y la escribe a Parquet:
 
-- *Qué buscar:* `fetchall` + lista de dicts mantiene todo en memoria con overhead por objeto; el proceso lo mata el OOM killer (por eso no hay traceback); fix con lectura por batches (`fetchmany`, cursor server-side) y escritura incremental (row groups). Pedir cómo lo verificaría (RSS a lo largo del tiempo).
+```python
+import sqlite3, resource, sys
+import pyarrow as pa, pyarrow.parquet as pq
+cur = sqlite3.connect("events.db").cursor()
+cur.execute("select id, user_id, kind, amount, ts from events")
+cols = [d[0] for d in cur.description]
+rows = [dict(zip(cols, r)) for r in cur.fetchall()]          # todo en memoria
+rows = [{**r, "amount_usd": r["amount"] / 1000} for r in rows]
+pq.write_table(pa.Table.from_pylist(rows), "out_naive.parquet")
+rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+print("peak RSS MB:", round(rss / (1024 * 1024 if sys.platform == "darwin" else 1024)))
+```
+
+Con 2 millones de filas (una base de ~95 MB) anda. Con 20 millones, en una máquina de 16 GB, el proceso desaparece sin traceback y el job termina con exit code 137. Pedir diagnóstico, cómo confirmarlo y un fix.
+
+Para reproducir en el sandbox, esta base de prueba tiene 2 millones de filas:
+
+```python
+import sqlite3, os
+if os.path.exists("events.db"): os.remove("events.db")
+db = sqlite3.connect("events.db")
+db.execute("create table events (id integer primary key, user_id int, kind text, amount real, ts text)")
+db.executemany("insert into events (user_id, kind, amount, ts) values (?,?,?,?)",
+               ((i % 50000, "purchase", i * 0.5, "2026-11-30T10:00:00") for i in range(2_000_000)))
+db.commit()
+```
+
+#### Clave
+
+- **Medido con 2M filas:** pico de memoria (`ru_maxrss`) de ~1,5 GB para ~95 MB de datos en disco, más de 10x. `fetchall` materializa todas las filas como tuplas, la lista de dicts suma un dict por fila, la segunda comprensión crea otra lista completa mientras la primera sigue viva, y `from_pylist` construye además la tabla Arrow. Con 20M filas escala a ~15 GB: no entra en 16 GB.
+- **Exit 137** = 128 + 9 (SIGKILL): lo mató el OOM killer del kernel. Por eso no hay traceback: el proceso no llega a ejecutar nada más. Se confirma con los logs del kernel (`dmesg`: "Out of memory: Killed process") o, en Kubernetes, con `OOMKilled` en el estado del pod; y midiendo el RSS a lo largo de la corrida.
+- **Fix:** leer y escribir por lotes, con `fetchmany` y un `ParquetWriter` que escribe un row group por lote:
+
+```python
+import sqlite3, resource, sys
+import pyarrow as pa, pyarrow.parquet as pq
+cur = sqlite3.connect("events.db").cursor()
+cur.execute("select id, user_id, kind, amount, ts from events")
+cols = [d[0] for d in cur.description]
+writer = None
+while batch := cur.fetchmany(50_000):                          # de a un lote
+    rows = [{**dict(zip(cols, r)), "amount_usd": r[3] / 1000} for r in batch]
+    table = pa.Table.from_pylist(rows)
+    writer = writer or pq.ParquetWriter("out_batches.parquet", table.schema)
+    writer.write_table(table)                                  # un row group por lote
+writer.close()
+rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+print("peak RSS MB:", round(rss / (1024 * 1024 if sys.platform == "darwin" else 1024)))
+```
+
+Medido: pico de ~140 MB con el mismo resultado (2M filas), y el pico ya no crece con el tamaño de la tabla.
+- **L3:** explica el crecimiento de memoria y el exit 137, y propone procesar por lotes.
+- **L4:** dimensiona el tamaño del lote (memoria vs. cantidad de row groups y overhead) y cuestiona si la transformación debería hacerse en Python o en el motor (SQL que haga la cuenta y un export nativo a Parquet).
 
 ### E3 — Implementation: medir syscalls
 
-En el sandbox, escribir dos versiones de un programa que copia un archivo de 500 MB: una leyendo de a 1 byte (o línea) sin buffer y otra con buffers de 1 MB. Medir tiempo y contar syscalls (`strace -c` en Linux, `dtruss` o `time` en macOS). Se puede usar IA.
+IA permitida. En el sandbox, escribir una función que copie un archivo con `os.read` y `os.write` usando un tamaño de buffer configurable y que cuente las llamadas a `read`. Copiar un archivo de 5 MB (`head -c 5000000 /dev/urandom > blob.bin`) con buffers de 1 byte, 4 KB y 1 MB. Medir el tiempo y explicar los resultados.
 
-- *Qué buscar:* puede explicar la diferencia en términos de cantidad de syscalls y cambios de contexto usuario/kernel, no solo "uno es más rápido".
+#### Clave
 
-### E4 — Defense: ¿más RAM o más CPU?
+Referencia (verificada; la copia queda idéntica al original):
 
-Un job batch diario tarda 3 horas en una máquina de 4 vCPU y 16 GB. El equipo propone pasar a 16 vCPU. Pedir que defina qué datos necesita antes de aceptar, y bajo qué condiciones la propuesta no mejora nada.
+```python
+import os, time, sys
 
-- *Qué buscar:* primero medir utilización (CPU, memoria, I/O wait); si el job es single-thread o I/O-bound, más vCPU no ayuda; si hace swapping, la palanca es memoria; cita Amdahl o la parte secuencial del job.
+def copy(src, dst, bufsize):
+    reads = 0
+    fin = os.open(src, os.O_RDONLY)
+    fout = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    while chunk := os.read(fin, bufsize):
+        reads += 1
+        os.write(fout, chunk)
+    reads += 1  # la última lectura devuelve 0 bytes (EOF)
+    os.close(fin); os.close(fout)
+    return reads
+
+for bufsize in (1, 4096, 1024 * 1024):
+    t = time.perf_counter()
+    reads = copy(sys.argv[1], "copy.bin", bufsize)
+    print(f"buf={bufsize:>8} read()={reads:>9} write()={reads-1:>9} t={time.perf_counter()-t:.3f}s")
+```
+
+Medición en una laptop, archivo de 5 MB:
+
+| Buffer | Llamadas a `read()` | Tiempo |
+|--------|---------------------|--------|
+| 1 byte | 5.000.001 | ~23 s |
+| 4 KB | 1.222 | ~0,01 s |
+| 1 MB | 6 | ~0,002 s |
+
+- La cantidad de syscalls es tamaño / buffer, más una lectura final que devuelve EOF. Cada syscall implica una transición usuario-kernel con un costo fijo; con 1 byte, ese costo fijo domina todo.
+- Parte del costo con 1 byte es el loop de Python (una iteración del intérprete por byte). Separarlo es parte de un buen análisis: medir el loop sin la syscall, o contar syscalls con `strace -c` (Linux) o `dtruss` (macOS, requiere permisos elevados).
+- En el día a día no se ve porque `open()` de Python y la libc usan un buffer interno: `f.read(1)` no hace una syscall por byte.
+- **L3:** explica la diferencia por cantidad de syscalls y costo fijo por llamada.
+- **L4:** identifica el overhead del intérprete como factor confusor y conecta con el mismo principio en otros niveles: batching de requests HTTP, de inserts en una base o de mensajes a una cola.
+
+### E4 — Defense: ¿más CPU?
+
+Un job batch diario tarda 3 horas en una máquina de 4 vCPU y 16 GB. El equipo propone pasar a 16 vCPU. Durante la corrida, `top` muestra el proceso Python al ~100% de CPU, la máquina al ~25% de CPU total, 6 GB de RAM usados, sin swap y con I/O wait cercano a 0.
+
+Pedir: qué concluye, si aprueba la propuesta y qué haría en su lugar.
+
+#### Clave
+
+Puntos que una buena respuesta cubre:
+
+- Un proceso al 100% con la máquina al 25% (4 vCPU) es un solo núcleo saturado: el job es CPU-bound y single-thread. Memoria y disco no son el cuello de botella.
+- 16 vCPU no mejoran nada sin cambiar el código: el job seguiría usando un núcleo, y la máquina cuesta del orden de 4 veces más.
+- Qué hacer: perfilar (`cProfile`, `py-spy`) para encontrar dónde se va el CPU; mejorar el algoritmo o vectorizar; si el trabajo es particionable, paralelizar con procesos (por el GIL). Recién ahí más vCPU tiene sentido, con el techo que pone la parte secuencial (Amdahl).
+- Si no tuviera estas métricas, pediría: utilización por núcleo, memoria y swap, I/O wait, y si el tiempo creció con el volumen de datos.
+- **L3:** lee las métricas y rechaza la propuesta con fundamento.
+- **L4:** compara costos (instancia más grande vs. horas de ingeniería), propone un experimento barato (perfilar una corrida) y anticipa qué cambia si el volumen crece 10x.
 
 ## Recursos
 

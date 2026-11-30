@@ -4,7 +4,7 @@ titulo: Security & Governance
 modulo: VI — Infrastructure & Platform Engineering
 track: core
 prerrequisitos: [8, 21]
-curada: false
+curada: true
 ---
 
 # 23 · Security & Governance
@@ -57,29 +57,184 @@ Puede identificar superficies de ataque y diseñar controles proporcionales al r
 
 ### E1 — Diagnosis: revisión de seguridad de un cambio [sin IA]
 
-Generar en el sandbox un endpoint Flask o FastAPI de ~40 líneas con: (a) una query SQL armada con f-string a partir de un parámetro, (b) una API key hardcodeada, (c) un endpoint `/users/{id}` que valida login pero no que el id sea del usuario autenticado, (d) un log que imprime el request completo incluyendo el header `Authorization`.
+Escribir en el sandbox este servicio (un PR generado con IA que "ya funciona") y pedir a la persona que lo revise como si tuviera que aprobarlo:
 
-**Qué buscar:** encuentra los cuatro problemas sin ayuda (L3 con al menos 3, incluido el de autorización, que es el menos visible), explica el impacto de cada uno y propone el fix (queries parametrizadas, gestor de secretos y rotación, chequeo de ownership, redacción de headers sensibles).
+```python
+import logging
+import sqlite3
 
-### E2 — Reasoning: threat model en una hoja
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 
-Sistema: un pipeline que copia una tabla de clientes con PII desde la base productiva a un warehouse, donde analistas la consultan, y un dashboard la muestra a usuarios de negocio.
+app = FastAPI()
+log = logging.getLogger("api")
 
-Pedir: activos, trust boundaries, 5 amenazas (usando STRIDE como guía) y un control proporcional para cada una.
+PAYMENTS_API_KEY = "pk-prod-3f9a1c7e5b2d"  # TODO: mover a config
 
-**Qué buscar:** identifica la PII como activo principal, los boundaries (prod → pipeline → warehouse → dashboard), amenazas realistas (acceso excesivo de analistas, credenciales del pipeline con permisos de escritura en prod, export de datos, falta de auditoría) y controles proporcionales (masking por rol, credenciales de solo lectura, logs de acceso). Penalizar controles genéricos sin relación con la amenaza.
+
+def db():
+    return sqlite3.connect("app.db")
+
+
+def validate_token(token: str) -> int:
+    ...  # verifica la firma del token y devuelve el user_id; lanza 401 si es inválido
+
+
+def current_user(authorization: str = Header(...)) -> int:
+    return validate_token(authorization)
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    log.info("%s %s headers=%s", request.method, request.url, dict(request.headers))
+    return await call_next(request)
+
+
+@app.get("/users/{user_id}")
+def get_user(user_id: int, me: int = Depends(current_user)):
+    row = db().execute(
+        "select id, email, cuit from users where id = ?", (user_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404)
+    return {"id": row[0], "email": row[1], "cuit": row[2]}
+
+
+@app.get("/search")
+def search(q: str, me: int = Depends(current_user)):
+    sql = f"select id, email from users where email like '%{q}%'"
+    return [{"id": r[0], "email": r[1]} for r in db().execute(sql).fetchall()]
+```
+
+**Pregunta:** ¿lo aprobás? Listá los problemas de seguridad, su impacto y el fix.
+
+#### Clave
+
+1. **Autorización rota en `/users/{user_id}` (IDOR).** Valida que haya un usuario autenticado (`me`) pero nunca compara `me` con `user_id`: cualquier usuario logueado puede leer email y CUIT de cualquier otro iterando ids. Es el más grave y el menos visible, porque el endpoint "tiene auth". Fix: verificar ownership (`if user_id != me: 403`) o un permiso explícito para roles que sí pueden ver a otros.
+2. **SQL injection en `/search`.** La query se arma con f-string. Con `q = "zzz' union select id, cuit from users --"` la query queda `... like '%zzz' union select id, cuit from users --%'` y devuelve los CUIT de todos (verificado con SQLite). Fix: parámetros (`like ?` con `f"%{q}%"` como argumento). Notar que `get_user` sí usa parámetros: el problema es inconsistencia, no desconocimiento.
+3. **Header `Authorization` en los logs.** El middleware loguea todos los headers: cualquier persona con acceso a los logs puede reusar los tokens. Fix: redactar headers sensibles (`authorization`, `cookie`) o loguear solo método, ruta, status y un id de request.
+4. **Secreto en el código.** `PAYMENTS_API_KEY` queda en el repo y en su historial. Fix: gestor de secretos o variable inyectada en runtime, y **rotar la key**, porque ya quedó expuesta en el historial de git aunque se borre la línea.
+5. (Extra) `/search` devuelve emails de todos los usuarios a cualquier usuario autenticado; aunque se arregle la inyección, puede ser una fuga de datos según el negocio.
+
+- **L3:** encuentra al menos 3 de los 4 primeros, **incluido el IDOR**, y explica el impacto. **L4:** los encuentra todos, prioriza por impacto (IDOR e inyección exponen PII de todos los usuarios), menciona la rotación del secreto y propone controles que eviten la recurrencia (tests de autorización por endpoint, linter de SQL dinámico, detección de secretos en CI).
+
+### E2 — Reasoning: evaluar una policy IAM [sin IA]
+
+Policy asignada al rol de un pipeline:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadRaw",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListBucket"],
+      "Resource": "arn:aws:s3:::acme-datalake/raw/*"
+    },
+    {
+      "Sid": "WriteCurated",
+      "Effect": "Allow",
+      "Action": "s3:*",
+      "Resource": "arn:aws:s3:::acme-datalake/curated/*"
+    },
+    {
+      "Sid": "DenyPII",
+      "Effect": "Deny",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::acme-datalake/*/pii/*"
+    }
+  ]
+}
+```
+
+Suponé que no hay otras policies involucradas (ni de bucket, ni SCPs, ni boundaries). Para cada request, ¿se permite o se deniega, y por qué?
+
+1. `s3:GetObject` sobre `acme-datalake/raw/eventos/2026-11-30.json`.
+2. `s3:ListBucket` sobre el bucket `acme-datalake` con prefijo `raw/eventos/`.
+3. `s3:GetObject` sobre `acme-datalake/raw/pii/clientes.csv`.
+4. `s3:PutObject` sobre `acme-datalake/raw/eventos/x.json`.
+5. `s3:DeleteObject` sobre `acme-datalake/curated/ventas/2026-11.parquet`.
+6. `s3:GetObject` sobre `acme-datalake/curated/ventas/pii/x.parquet`.
+
+#### Clave
+
+Reglas de evaluación (documentadas por AWS para una sola cuenta): todo empieza denegado; un `Allow` que matchea permite; un `Deny` explícito que matchea gana siempre. En los ARN, `*` matchea cualquier secuencia de caracteres, incluida `/`.
+
+| # | Resultado | Por qué |
+|---|-----------|---------|
+| 1 | Permitido | `ReadRaw` matchea; `DenyPII` no (no hay `/pii/`). |
+| 2 | Denegado (implícito) | `ListBucket` es una acción sobre el **bucket** (`arn:aws:s3:::acme-datalake`), no sobre objetos. El recurso `acme-datalake/raw/*` nunca matchea, así que ese permiso no sirve para nada. Es el bug escondido: el pipeline no puede listar `raw/`. |
+| 3 | Denegado (explícito) | `ReadRaw` permite, pero `DenyPII` matchea (`*` cubre `raw`) y el deny gana. |
+| 4 | Denegado (implícito) | Ningún statement permite `PutObject` en `raw/`. |
+| 5 | Permitido | `s3:*` sobre `curated/*` incluye borrar. Es correcto según la policy, pero viola least privilege: un pipeline que escribe no necesita borrar. |
+| 6 | Denegado (explícito) | `DenyPII` matchea `curated/ventas/pii/x.parquet`. |
+
+- **L3:** los 6 correctos, con el 2 explicado por el tipo de recurso de `ListBucket` y el 3 por la precedencia del deny explícito. **L4:** además ve que `DenyPII` solo cubre `GetObject`: con `s3:*` en `curated/`, el rol puede leer PII ahí con `s3:GetObjectVersion` si el bucket tiene versionado, y puede copiar o borrar esos objetos. Un deny por acción es frágil; conviene denegar un conjunto de acciones (`s3:GetObject*`) o, mejor, no dar `s3:*`.
 
 ### E3 — Implementation: least privilege
 
-Escribir (con IA permitida) una policy IAM o un set de grants de base de datos para un servicio que solo lee un prefijo de un bucket y escribe en una tabla. Luego, defender cada permiso.
+Con IA permitida: reescribir la policy de E2 para un pipeline que **solo** necesita listar y leer `raw/ventas/` y escribir archivos nuevos en `curated/ventas/`. Después, justificar cada permiso y verificar la policy con el simulador de políticas de IAM (`aws iam simulate-custom-policy` o el IAM Policy Simulator de la consola) si se tiene acceso a una cuenta AWS; si no, razonando cada request de la tabla de abajo.
 
-**Qué buscar:** cada acción y recurso justificado; sin comodines innecesarios; distingue permisos de lectura de listado; nota qué pasa si el servicio necesita algo más (falla ruidosa y se agrega explícitamente).
+Requests a verificar:
 
-### E4 — Defense: secretos
+- `ListBucket` con prefijo `raw/ventas/2026/` → debe permitirse.
+- `ListBucket` con prefijo `raw/` → debe denegarse.
+- `GetObject` sobre `raw/ventas/2026/11/30.csv` → permitir.
+- `GetObject` sobre `raw/eventos/x.json` → denegar.
+- `PutObject` sobre `curated/ventas/2026-11.parquet` → permitir.
+- `DeleteObject` sobre `curated/ventas/2026-11.parquet` → denegar.
 
-Un equipo guarda credenciales en variables de entorno definidas en el pipeline de CI. Otro propone un gestor de secretos con rotación automática. Argumentá costo, riesgo y qué problema resuelve cada opción.
+#### Clave
 
-**Qué buscar:** reconoce que variables de CI no son lo mismo que hardcodear, pero tienen límites (rotación manual, visibilidad en logs, alcance); el gestor agrega rotación, auditoría y acceso por identidad; considera credenciales efímeras (roles, OIDC) como opción que elimina el secreto de larga vida.
+Una solución correcta:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListRawVentas",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::acme-datalake",
+      "Condition": { "StringLike": { "s3:prefix": ["raw/ventas/*"] } }
+    },
+    {
+      "Sid": "ReadRawVentas",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::acme-datalake/raw/ventas/*"
+    },
+    {
+      "Sid": "WriteCuratedVentas",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::acme-datalake/curated/ventas/*"
+    }
+  ]
+}
+```
+
+- `ListBucket` va sobre el ARN del bucket, acotado con la condición `s3:prefix`. Sin la condición, el rol podría listar todo el bucket (los nombres de archivo también pueden ser información sensible).
+- Lectura y escritura sobre prefijos exactos, sin comodines de acción.
+- Sin `DeleteObject`: si el pipeline necesita reescribir un archivo, `PutObject` sobre la misma key lo sobrescribe. Vale discutirlo, porque sobrescribir también destruye datos; con versionado del bucket eso es recuperable.
+- Las seis requests dan el resultado esperado con esta policy (por las reglas de evaluación de E2).
+- Si después aparece una necesidad nueva, el pipeline falla con `AccessDenied` y el permiso se agrega explícito, con revisión. Esa falla ruidosa es el comportamiento deseado.
+- **L3:** policy correcta para las seis requests, con `ListBucket` sobre el bucket y condición de prefijo. **L4:** discute el riesgo de sobrescritura con `PutObject`, propone versionado u Object Lock según criticidad, y cómo mantener esto en IaC con revisión en PR.
+
+### E4 — Defense: secretos en CI
+
+Un equipo guarda las credenciales de la base productiva como variables de entorno secretas en su CI (GitHub Actions), y las usa en el job de deploy. Otra persona propone moverlas a un gestor de secretos con rotación automática. Una tercera dice que lo correcto es no tener credenciales de larga vida. Argumentá costo, riesgo y qué resuelve cada opción, y recomendá una.
+
+#### Clave
+
+Puntos que una buena respuesta cubre:
+
+- **Secretos del CI:** mucho mejor que hardcodear (no están en el repo, se enmascaran en logs). Límites: la rotación es manual y rara vez se hace; cualquiera que pueda modificar un workflow que corre con acceso a esos secretos puede exfiltrarlos (por ejemplo, imprimiéndolos codificados para evadir el enmascarado); el secreto vive meses o años, así que una filtración sirve por mucho tiempo.
+- **Gestor de secretos con rotación:** agrega rotación automática, auditoría de quién leyó qué y acceso por identidad. Costo: hay que integrarlo, y la aplicación tiene que tolerar la rotación (reconectar con credenciales nuevas). Pero el CI igual necesita una credencial para leer del gestor, así que el problema se desplaza.
+- **Sin credenciales de larga vida:** el CI se autentica con su identidad de workload (OIDC de GitHub Actions hacia un rol de AWS con trust acotado al repo y la rama) y recibe credenciales temporales. No hay secreto que robar ni rotar. Para la base, autenticación por identidad (IAM auth o similar) cuando el motor la soporta.
+- **Recomendación esperable:** OIDC para el acceso del CI a la nube, gestor de secretos para lo que no admite identidad federada, y rotar ya las credenciales actuales si estuvieron en variables de CI accesibles por muchos.
+- **L3:** distingue las tres opciones por lo que resuelven (exposición, rotación, existencia del secreto). **L4:** identifica que el gestor desplaza el problema al "secreto para leer secretos", propone federación de identidad con trust acotado (repo, rama, environment) y lo conecta con el blast radius del deploy.
 
 ## Recursos
 

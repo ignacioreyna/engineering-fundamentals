@@ -4,7 +4,7 @@ titulo: Distributed State & Consistency
 modulo: V — Distributed Systems
 track: data-platform
 prerrequisitos: [11, 17]
-curada: false
+curada: true
 ---
 
 # 18 · Distributed State & Consistency
@@ -55,15 +55,23 @@ Puede razonar sobre el comportamiento de un sistema ante fallos parciales y part
 
 ## Ejercicios
 
-### E1 — Reasoning: partición de red
+### E1 — Reasoning: partición de red con consenso [sin IA]
 
-Un cluster de 5 nodos con un líder se parte en dos: 2 nodos (incluido el líder actual) de un lado, 3 del otro. Usa un protocolo de consenso con mayoría (tipo Raft). Pedir que describa qué pasa en cada lado durante la partición, qué escrituras se confirman y qué pasa al reconectarse.
+Un cluster de 5 nodos con consenso por mayoría (tipo Raft) se parte en dos: 2 nodos, incluido el líder actual, de un lado y 3 del otro. Los clientes siguen mandando escrituras a ambos lados.
 
-- *Qué buscar:* el lado de 3 elige un nuevo líder y sigue aceptando escrituras; el viejo líder no logra mayoría y no puede confirmar escrituras; al reconectarse, el viejo líder ve un término mayor, pasa a seguidor y descarta lo no confirmado. Nunca hay dos líderes confirmando en el mismo término.
+**Preguntas:** ¿qué pasa en cada lado durante la partición? ¿Qué escrituras se confirman? ¿Qué pasa al reconectarse? ¿Puede un cliente leer un dato viejo del líder original?
 
-### E2 — Diagnosis: el lock que no protege [sin IA]
+#### Clave
 
-Dar este pseudocódigo de un job que corre en varias instancias:
+- **Lado de 3:** deja de recibir heartbeats, uno de sus nodos inicia una elección con un término mayor y gana con 3 de 5 votos. Acepta y **confirma** escrituras (3 es mayoría).
+- **Lado de 2:** el líder viejo sigue creyéndose líder, pero no puede replicar a la mayoría. Sus escrituras quedan **sin confirmar**; los clientes reciben timeout o error, no un OK.
+- **Al reconectarse:** el líder viejo ve un término mayor, pasa a seguidor y descarta las entradas no confirmadas de su log, reemplazándolas por las del nuevo líder. Nunca hay dos líderes confirmando en el mismo término.
+- **Lecturas:** si el líder viejo responde lecturas desde su estado local, puede devolver datos viejos durante la partición. Para lecturas linealizables tiene que confirmar que sigue siendo líder (consultar a la mayoría, o leases con supuestos de reloj).
+- **L3:** describe ambos lados correctamente y explica por qué nunca se confirman escrituras en el lado minoritario. **L4:** detecta el problema de lecturas desde un líder viejo y cómo se resuelve.
+
+### E2 — Diagnosis: el lock que no protege
+
+Un job corre en varias instancias:
 
 ```text
 if redis.set("lock:job", instance_id, nx=True, ex=30):
@@ -73,21 +81,48 @@ if redis.set("lock:job", instance_id, nx=True, ex=30):
     redis.delete("lock:job")
 ```
 
-Pedir qué puede salir mal y cómo corregirlo.
+**Preguntas:** ¿qué puede salir mal? Armá una línea de tiempo concreta. ¿Cómo lo corregís?
 
-- *Qué buscar:* si `process` tarda más que el TTL, otra instancia toma el lock y procesa los mismos registros; además el `delete` final puede borrar el lock de otra instancia. Correcciones: borrar solo si el valor es propio (atómicamente), fencing token verificado en la escritura, o hacer el procesamiento idempotente / reclamar filas con una actualización condicional en la base.
+#### Clave
 
-### E3 — Implementation: réplica con lag
+Línea de tiempo (simulada en el sandbox con reloj lógico):
+- t=0: A toma el lock (TTL 30 s) y lee los pendientes `r1, r2`.
+- t=31: el lock venció; B lo toma, lee los **mismos** `r1, r2` y los procesa.
+- t=45: A termina y escribe `r1, r2` otra vez → **4 escrituras en vez de 2**.
+- t=45: A hace `delete` y borra **el lock de B**.
+- t=46: C toma el lock mientras B todavía cree que lo tiene.
 
-En el sandbox, simular un primario y una réplica (dos diccionarios o dos bases SQLite) con replicación asíncrona y un lag configurable. Implementar un cliente con read-your-writes: después de escribir, recuerda la versión y solo lee de la réplica si ya la alcanzó. Se puede usar IA.
+Correcciones:
+- **Liberar solo si el lock es propio**, de forma atómica: comparar el valor y borrar en una operación (en Redis, un script Lua). Evita el `delete` ajeno, pero no la doble ejecución.
+- **Fencing token:** un número creciente entregado con el lock, que el storage verifica y rechaza si es viejo. En la simulación, las escrituras de A (token 1) se rechazan después de las de B (token 2).
+- **No depender del lock para la corrección:** reclamar filas con una actualización condicional en la base (`update ... set owner = :me where id = :id and status = 'pending'`) y hacer el procesamiento idempotente.
+- Renovar el TTL no alcanza: una pausa (GC, VM congelada) más larga que el TTL reproduce el problema.
+- **L3:** encuentra la doble ejecución y el `delete` ajeno con una línea de tiempo concreta. **L4:** propone fencing o reclamo condicional, y explica por qué un lock con TTL solo es una optimización y no garantiza exclusión mutua.
 
-- *Qué buscar:* entiende qué garantía implementó y cuál no (por ejemplo, otro cliente puede seguir leyendo viejo); test que lo demuestre.
+### E3 — Implementation: simular quorums
+
+En el sandbox, simular N réplicas con versiones. Una escritura llega solo a W réplicas al azar (las demás quedan con la versión vieja). Una lectura consulta R réplicas al azar y devuelve la versión más alta. Medir la tasa de lecturas viejas, justo después de una escritura, para (N, W, R) = (3, 2, 1), (3, 2, 2), (3, 1, 1), (5, 2, 2) y (5, 3, 3). Se puede usar IA.
+
+#### Clave
+
+- Resultados (200.000 pruebas por caso): (3, 2, 1) → **0,333**; (3, 2, 2) → **0**; (3, 1, 1) → **~0,667**; (5, 2, 2) → **0,30**; (5, 3, 3) → **0**.
+- Fórmula exacta: probabilidad de que las R réplicas leídas caigan todas fuera de las W escritas = C(N−W, R) / C(N, R). Por ejemplo, (3, 2, 1) → 1/3; (5, 2, 2) → 3/10.
+- Con R + W > N los conjuntos siempre se solapan → 0 lecturas viejas en este modelo.
+- Supuesto del modelo: se mide justo después de la escritura, antes de que la replicación en background ponga al día al resto.
+- **L3:** implementa, obtiene los números y explica R + W > N. **L4:** nombra lo que el modelo no captura: sloppy quorums y hinted handoff, escrituras concurrentes que necesitan versionado (relojes vectoriales, o last-write-wins con riesgo por relojes desfasados), y que R + W > N no da linearizabilidad por sí solo.
 
 ### E4 — Defense: elegir consistencia
 
-Dar tres casos: saldo de una billetera, contador de likes y catálogo de comercios mostrado en una app. Pedir qué modelo de consistencia elegiría para cada uno y qué costo acepta.
+Tres casos: el saldo de una billetera, un contador de likes y el catálogo de comercios mostrado en una app. **Pedir qué modelo de consistencia elegiría para cada uno y qué costo acepta.**
 
-- *Qué buscar:* saldo con consistencia fuerte o transacciones (y aceptar menor disponibilidad o mayor latencia); likes eventual con merge (contadores CRDT o agregación); catálogo eventual con lag acotado. Justifica en términos del costo de un error para el negocio.
+#### Clave
+
+Una buena respuesta cubre:
+- **Saldo:** consistencia fuerte o transacciones; no se puede gastar dos veces el mismo saldo. Costo aceptado: mayor latencia y menor disponibilidad ante particiones (mejor rechazar una operación que aceptar un doble gasto).
+- **Likes:** consistencia eventual. Contadores que se fusionan (CRDT tipo G-Counter o agregación periódica). Un conteo levemente atrasado no le cuesta nada al negocio.
+- **Catálogo:** eventual, con lag acotado y conocido (caché con TTL, réplicas de lectura). Read-your-writes solo para quien edita el catálogo.
+- El criterio es el **costo de un error para el negocio**, no una preferencia técnica.
+- **L3:** elige bien los tres y justifica con el costo del error. **L4:** baja la elección a mecanismos concretos (transacción, CRDT, TTL, sesión) y reconoce casos mixtos (por ejemplo, el saldo mostrado puede ser eventual, pero el débito no).
 
 ## Recursos
 

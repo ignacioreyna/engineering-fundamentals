@@ -4,7 +4,7 @@ titulo: Data Structures & Algorithms
 modulo: I — Computational Foundations
 track: core
 prerrequisitos: [1]
-curada: false
+curada: true
 ---
 
 # 02 · Data Structures & Algorithms
@@ -54,27 +54,92 @@ Puede elegir una estructura de datos adecuada y justificar su elección en térm
 
 ### E1 — Reasoning: estimar antes de medir [sin IA]
 
-Dar 3 fragmentos cortos (loop anidado, `in` sobre lista dentro de un loop, sort + búsqueda binaria). Pedir el orden de complejidad de cada uno y estimar cuánto tardaría cada uno con n = 10⁶ si una operación simple tarda ~10 ns. Después, medir en el sandbox.
+Para cada fragmento, con `n = 10**6` elementos en `a` y en `b`, dar el orden de complejidad y estimar el tiempo suponiendo que una operación simple tarda ~10 ns:
 
-*Qué buscar:* identificar el término dominante, órdenes de magnitud razonables (O(n²) con n = 10⁶ son ~10¹² operaciones: horas, no segundos).
+```python
+# (A)
+pares = 0
+for x in a:
+    for y in b:
+        if x == y:
+            pares += 1
 
-### E2 — Diagnosis: dedup lento
+# (B)
+comunes = [x for x in a if x in b]          # a y b son listas
 
-Mostrar una función que deduplica registros manteniendo el orden con `if r not in vistos: vistos.append(r)` y que tarda minutos con 200.000 registros. Pedir la causa y el fix.
+# (C)
+b_ordenada = sorted(b)
+comunes = [x for x in a if bisect_contains(b_ordenada, x)]   # búsqueda binaria
+```
 
-*Qué buscar:* `in` sobre lista es O(n) → total O(n²); usar un set de claves (y que los registros sean hashables, ej. tuplas) manteniendo la lista para el orden.
+#### Clave
 
-### E3 — Implementation: LRU cache
+- (A) O(n²): 10¹² operaciones → ~10⁴ s, unas 2,8 horas.
+- (B) También O(n²): `x in b` sobre una lista recorre `b`. Es el caso que más se escapa en code review porque se ve como una línea.
+- (C) O(n log n): ordenar + n búsquedas de log₂(10⁶) ≈ 20 pasos → ~2·10⁷ operaciones → ~0,2 s.
+- Si se mide en Python las constantes son mayores (una operación de bytecode cuesta más que 10 ns), pero la relación entre los tres se mantiene: A y B son inviables, C termina en segundos. Un `set(b)` lleva (B) a O(n) promedio.
+- **L3:** identifica que (B) es cuadrática y estima órdenes de magnitud correctos.
+- **L4:** compara (C) con un set (O(n) promedio pero más memoria y peor localidad) y explica cuándo convendría cada uno.
 
-Implementar una caché LRU con `get` y `put` en O(1). Se puede usar IA, pero la Defense pide explicar por qué cada operación es O(1).
+### E2 — Diagnosis: el dedup que tarda minutos
 
-*Qué buscar:* hash map + lista doblemente enlazada (o `OrderedDict` con `move_to_end`, explicando qué hace por dentro).
+Esta función tarda varios minutos con 200.000 registros:
 
-### E4 — Defense: memoria vs. tiempo
+```python
+def dedup(registros):
+    vistos = []
+    salida = []
+    for r in registros:
+        clave = (r["user_id"], r["fecha"])
+        if clave not in vistos:
+            vistos.append(clave)
+            salida.append(r)
+    return salida
+```
 
-Sobre E2 o E3: si los registros son 500 millones y no entran en memoria, ¿qué cambia? ¿Qué sacrificarías?
+Pedidos: causa, complejidad, fix, y cómo verificarías que el fix no cambia el resultado.
 
-*Qué buscar:* ordenar externamente y deduplicar vecinos, particionar por hash de la clave, estructuras probabilísticas (Bloom filter) aceptando falsos positivos; explicitar el trade-off.
+#### Clave
+
+- `clave not in vistos` es O(len(vistos)) sobre una lista → total O(n²).
+- Medido: con 5.000, 10.000 y 20.000 registros tarda ~0,16 s, ~0,66 s y ~2,8 s (x4 al duplicar n, la firma de lo cuadrático). Extrapolado a 200.000: ~280 s.
+- Fix: `vistos = set()` y `vistos.add(clave)`, manteniendo `salida` como lista para preservar el orden. Con 20.000 registros baja a ~6 ms. Funciona porque la clave es una tupla hasheable; si fuera el dict entero, no.
+- Verificación: comparar la salida vieja y la nueva sobre los mismos datos (`assert dedup(r) == dedup_set(r)`) con datos que tengan duplicados.
+- **L3:** causa, fix y verificación de equivalencia.
+- **L4:** además mide el crecimiento para confirmar la hipótesis en vez de asumirla, y menciona el costo en memoria del set.
+
+### E3 — Implementation: caché LRU en O(1)
+
+Implementar `LRU(capacidad)` con `get(k)` (devuelve -1 si no está) y `put(k, v)`, ambas en O(1). Se puede usar IA. Debe pasar esta secuencia con capacidad 2:
+
+```
+put(1,1); put(2,2); get(1); put(3,3); get(2); put(4,4); get(1); get(3); get(4); put(3,30); put(5,5); get(4); get(3)
+```
+
+#### Clave
+
+- Resultados esperados de los `get`, en orden: `1, -1, -1, 3, 4, -1, 30`. Verificado con dos implementaciones.
+- Implementación clásica: dict de clave → nodo + lista doblemente enlazada con centinelas. `get` mueve el nodo al frente; `put` inserta al frente y, si se pasa de capacidad, saca el nodo del final. Todas las operaciones de la lista son O(1) porque el dict da acceso directo al nodo.
+- Alternativa válida: `collections.OrderedDict` con `move_to_end` y `popitem(last=False)`, siempre que la persona explique que por dentro es lo mismo (dict + lista doblemente enlazada).
+- **L3:** pasa la secuencia y explica por qué cada operación es O(1).
+- **L4:** discute por qué un dict solo no alcanza (no sabe cuál es el menos usado sin recorrer) y alternativas de política (LFU, TTL).
+
+### E4 — Defense: cuando no entra en memoria
+
+Volviendo a E2: ahora son 500 millones de registros y no entran en memoria. ¿Qué cambia y qué sacrificarías?
+
+#### Clave
+
+Puntos que una buena respuesta cubre:
+
+- Estimación: en Python, un set de tuplas cuesta del orden de 100+ bytes por entrada (medido: ~117 bytes con tuplas `(int, str)` y strings compartidos). 500 millones → más de 50 GB solo en claves.
+- Opciones:
+  - **Ordenamiento externo** y deduplicar comparando vecinos: O(n log n), dominado por I/O.
+  - **Particionar por hash de la clave** en k archivos que entren en memoria y deduplicar cada uno con un set: dos pasadas, es lo que hace un motor distribuido.
+  - **Delegarlo a un motor** (`select distinct` o `qualify row_number() ...` en DuckDB o Snowflake), que hace spill a disco.
+  - **Bloom filter:** menos memoria, pero con falsos positivos descarta registros únicos. En dedup eso es pérdida de datos, así que solo vale si se acepta.
+- **L3:** estima la memoria y propone al menos una opción correcta.
+- **L4:** compara opciones por costo de I/O y garantías, y descarta Bloom filter por la razón correcta.
 
 ## Recursos
 

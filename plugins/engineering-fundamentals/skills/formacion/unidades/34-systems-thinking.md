@@ -4,7 +4,7 @@ titulo: Systems Thinking & Technical Decision Making
 modulo: IX — Architecture & Engineering Judgment
 track: core
 prerrequisitos: [33]
-curada: false
+curada: true
 ---
 
 # 34 · Systems Thinking & Technical Decision Making
@@ -53,29 +53,93 @@ Puede defender una decisión técnica considerando sus consecuencias sistémicas
 
 ## Ejercicios
 
-### E1 — Reasoning: la métrica que se optimiza sola
+### E1 — Reasoning: la métrica que se optimiza sola [sin IA]
 
-Para reducir incidentes, el equipo empieza a medir "cantidad de alertas por semana" y se fija un objetivo de bajarla un 50%. **Predecir qué pasa en 3 meses.**
+Para reducir incidentes, el equipo empieza a medir "cantidad de alertas por semana" y se fija el objetivo de bajarla un 50% en un trimestre. El objetivo entra en la evaluación de desempeño del equipo.
 
-**Qué buscar:** ley de Goodhart: se silencian o se suben umbrales de alertas en vez de resolver causas; la métrica mejora y la confiabilidad no. Propuesta: medir resultados (SLOs, impacto en usuarios) y alertas accionables.
+**Pregunta:** predecir qué pasa en 3 meses con la métrica y con la confiabilidad real. ¿Qué medirías en su lugar?
 
-### E2 — Diagnosis: el ahorro que costó caro
+#### Clave
 
-Un equipo apagó un cluster de staging para ahorrar costo. Dos meses después, los incidentes en producción aumentaron porque los cambios se probaban directamente ahí. Mapear el sistema: variables, lazos y qué información faltaba al decidir.
+Predicción esperada:
 
-**Qué buscar:** efecto de segundo orden, costo visible vs. costo oculto (incidentes, tiempo del equipo), decisión reversible tratada sin medir el efecto, propuesta de experimento o métrica de control.
+1. **Ley de Goodhart:** cuando la métrica se convierte en objetivo, deja de medir lo que medía. La forma más barata de bajar alertas no es arreglar causas sino subir umbrales, silenciar o borrar alertas, y agruparlas.
+2. **La métrica mejora y la confiabilidad no** (o empeora): incidentes que antes se detectaban temprano ahora los detectan los usuarios.
+3. **Incentivo atado a evaluación de desempeño** refuerza el efecto: nadie quiere crear una alerta nueva aunque haga falta.
+4. **Lazo reforzador:** menos alertas, menos visibilidad, más incidentes no detectados, más presión, más alertas silenciadas.
 
-### E3 — Implementation: un memo de decisión
+Qué medir en su lugar: resultados para el usuario (SLOs y su error budget, incidentes con impacto, tiempo de detección y de resolución) y calidad de las alertas (proporción de alertas accionables, alertas que no derivaron en acción), no su cantidad.
 
-Elegir una decisión técnica pendiente y escribir un memo de una página para quien decide: problema, opciones, recomendación, efectos de segundo orden, riesgos y mitigación, reversibilidad, y qué se mediría para saber si fue correcta. Usar una IA para que haga de stakeholder escéptico y responder sus objeciones.
+- **L3:** predice la manipulación de la métrica (1, 2) y propone medir resultados.
+- **L4:** además identifica el lazo (4) y el efecto del incentivo (3), y propone métricas pareadas que se controlen entre sí (ej. alertas accionables junto con tiempo de detección).
 
-**Qué buscar:** recomendación clara (no un menú), consecuencias para otros equipos, criterio de éxito medible, adaptación al lector.
+### E2 — Diagnosis: el memo que no vio el segundo orden
+
+Memo de decisión enviado al equipo:
+
+> **Propuesta: correr los tests de integración solo en el build nocturno**
+>
+> El pipeline de CI de cada PR tarda 25 minutos, de los cuales 18 son tests de integración. Proponemos sacarlos del pipeline de PR y correrlos una vez por noche sobre `main`. Esto baja el tiempo de CI de PR a 7 minutos (-72%) y ahorra aproximadamente 300 USD por mes de runners. Los tests unitarios siguen corriendo en cada PR. Si el build nocturno falla, el equipo lo revisa a la mañana. Se aplica desde el lunes.
+
+**Pregunta:** encontrar los efectos de segundo orden y los huecos del memo, y decir qué condiciones pondrías para aprobarlo.
+
+#### Clave
+
+Problemas plantados:
+
+1. **Atribución de fallas:** si el build nocturno falla, hay 10-30 PRs mergeados ese día; encontrar cuál rompió cuesta horas y nadie es dueño claro ("el equipo lo revisa" no tiene responsable).
+2. **`main` roto más seguido:** los errores de integración llegan a `main` y bloquean a todos los que deployan o ramifican al otro día.
+3. **Costo trasladado, no eliminado:** se ahorran 18 minutos por PR pero se agregan horas de investigación cuando falla el nocturno, y los bugs se detectan más tarde, cuando son más caros de arreglar.
+4. **Normalización del rojo:** si el nocturno falla seguido (incluidos tests flaky), el equipo aprende a ignorarlo y los tests de integración pierden todo valor.
+5. **Métrica local:** "tiempo de CI de PR" mejora; el tiempo total hasta producción y la tasa de cambios fallidos pueden empeorar, y el memo no los mide.
+6. **No explora alternativas:** paralelizar los tests de integración, correr solo los afectados por el cambio, arreglar los lentos o flaky, o correrlos en el merge queue antes de entrar a `main`.
+7. **Sin criterio de reversión ni medición:** se aplica el lunes sin definir qué se mira para saber si salió bien, ni cuándo volver atrás.
+
+Condiciones razonables para aprobar: dueño rotativo del nocturno con tiempo acotado de respuesta; medir antes y después tasa de `main` roto, tiempo hasta producción y bugs detectados después del merge; criterio explícito de reversión; probar primero alternativas que no trasladan el costo (paralelizar, merge queue).
+
+- **L3:** encuentra al menos 5, incluidos 1, 3 y 7.
+- **L4:** además propone alternativas que eliminan el costo en vez de moverlo (6) y diseña la decisión como experimento reversible con métricas pareadas.
+
+### E3 — Implementation: mapear el sistema
+
+Caso: un equipo apagó el ambiente de staging para ahorrar 2.000 USD por mes. Dos meses después, los incidentes en producción por cambios mal probados se duplicaron, y el equipo dedica más tiempo a resolverlos.
+
+Construir un mapa causal del sistema (diagrama de lazos en Mermaid, o una lista de relaciones "A aumenta/disminuye B"): variables, lazos reforzadores y balanceadores, y qué información faltaba al decidir. Después, escribir un memo de una página que proponga qué hacer ahora, con la métrica que permitiría saber si funcionó. Se puede usar IA para el diagrama y como stakeholder escéptico del memo.
+
+#### Clave
+
+Variables y relaciones esperadas (como mínimo):
+
+- Ambiente de staging disponible → (−) cambios probados directamente en producción.
+- Cambios sin probar → (+) incidentes en producción.
+- Incidentes → (+) tiempo del equipo en resolverlos → (−) tiempo para mejoras de calidad (tests, automatización) → (+) cambios sin probar. **Lazo reforzador:** menos tiempo para calidad genera más incidentes, que dejan menos tiempo.
+- Incidentes → (+) presión para ir más rápido → (+) atajos → (+) incidentes (otro reforzador).
+- Costo de infraestructura → (+) presión por recortar → (−) staging (el lazo balanceador original de la decisión, que solo miraba el costo visible).
+
+Información que faltaba al decidir: costo de los incidentes (horas del equipo, impacto en usuarios), cuántos cambios se validaban en staging, alternativas más baratas.
+
+El memo debe tener: recomendación concreta (por ejemplo, staging efímero por PR o encendido solo en horario laboral, que conserva la mayor parte del ahorro), costo comparado con el de los incidentes, métrica de éxito (incidentes por cambio o tasa de cambios fallidos vuelve a la línea base) y punto de revisión.
+
+- **L3:** identifica el lazo reforzador entre incidentes y tiempo para calidad, y el costo oculto.
+- **L4:** además propone una opción que no es binaria (ni "staging completo" ni "nada") y una métrica normalizada por cantidad de cambios, no un conteo absoluto.
 
 ### E4 — Defense: decidir sin toda la información
 
-Tenés que elegir entre dos proveedores para un componente crítico con información incompleta y un plazo de dos semanas. Defender cómo decidís: qué incertidumbre reducís primero, qué experimento barato hacés y cómo preservás la opción de cambiar.
+Hay que elegir entre dos proveedores para un componente crítico (por ejemplo, la herramienta de orquestación de pipelines). Hay dos semanas de plazo y la información es incompleta: no se sabe cómo escala cada uno con el volumen real ni cuánto costará operar cada uno. Defender cómo decidís.
 
-**Qué buscar:** identificar la incertidumbre que más pesa, prueba de concepto acotada, capa de abstracción para reducir lock-in, criterio explícito para revisar la decisión.
+#### Clave
+
+Una buena defensa cubre:
+
+1. **Clasificar la decisión:** ¿qué tan cara es de revertir? Si el lock-in es alto, merece más rigor; si es reversible, decidir rápido y ajustar.
+2. **Identificar la incertidumbre que más pesa:** de todo lo desconocido, cuál cambiaría la decisión (por ejemplo, escala con el volumen real). Las demás no merecen el tiempo.
+3. **Experimento barato y acotado:** prueba de concepto con el caso más exigente real (no un "hola mundo"), con criterios de éxito definidos antes de empezar, dentro de las dos semanas.
+4. **Preservar la opción de cambiar:** aislar el componente detrás de una interfaz propia, no esparcir llamadas al proveedor por todo el código, evitar features exclusivas que no se necesitan.
+5. **Criterios explícitos y por escrito:** qué tiene que pasar para elegir A o B, y qué señal haría revisar la decisión después (ej. costo mensual arriba de X, latencia arriba de Y).
+6. **Comunicar el nivel de confianza:** decidir con la información disponible y decir qué no se sabe, en vez de esperar certeza.
+
+- **L3:** cubre 2, 3 y 5.
+- **L4:** además ajusta el rigor según la reversibilidad (1), diseña la salida (4) y comunica la incertidumbre (6).
 
 ## Recursos
 

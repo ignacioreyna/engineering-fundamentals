@@ -4,7 +4,7 @@ titulo: LLM Fundamentals
 modulo: VIII — AI Engineering & AI-Assisted Development
 track: core
 prerrequisitos: [02]
-curada: false
+curada: true
 ---
 
 # 29 · LLM Fundamentals
@@ -53,29 +53,102 @@ Puede explicar qué tipo de problemas puede resolver confiablemente un LLM y cu�
 
 ## Ejercicios
 
-### E1 — Reasoning: ¿dónde va a fallar?
+### E1 — Reasoning: ¿dónde va a fallar? [sin IA]
 
-Antes de probar nada, predecir cómo responde un LLM sin herramientas a: (a) contar cuántas veces aparece la letra "r" en una palabra larga, (b) multiplicar dos números de 8 dígitos, (c) explicar qué hace una regex compleja, (d) dar el link exacto a un issue de GitHub sobre un bug. Después probarlo y explicar los resultados con tokenización y generación probabilística.
+Antes de probar nada, predecir y justificar cuáles de estas tareas son confiables para un LLM **sin herramientas** (sin ejecutar código ni buscar en la web):
 
-**Qué buscar:** (a) y (b) son frágiles por tokenización y por no ejecutar algoritmos exactos; (c) suele andar bien; (d) tiende a inventar URLs plausibles. L3 conecta cada falla con su mecanismo.
+- (a) Contar cuántas veces aparece la letra "r" en "strawberry".
+- (b) Multiplicar 48.213.907 × 73.402.118 y dar el resultado exacto.
+- (c) Explicar qué hace una regex de 80 caracteres.
+- (d) Dar el link exacto a un issue de GitHub que reporta un bug específico de una librería.
 
-### E2 — Diagnosis: la respuesta convincente
+Después probarlo con el modelo que uses y explicar los resultados.
 
-Pedirle a un LLM, sin herramientas, la firma exacta y los parámetros de una función poco común de una librería que uses. Contrastar con la documentación oficial. Documentar qué acertó, qué inventó y cómo podrías haberlo detectado sin la documentación.
+#### Clave
 
-**Qué buscar:** distinción entre plausible y verificado; mecanismos de verificación (correr el código, leer la fuente, pedirle que cite y chequear la cita).
+- (a) Frágil. El modelo no ve letras sino tokens: con el tokenizer `o200k_base` (tiktoken), "strawberry" son 3 tokens: `st`, `raw`, `berry`. Contar letras requiere información que la representación no expone directamente.
+- (b) Frágil. Generar dígitos de a tokens no es ejecutar el algoritmo de multiplicación; con `o200k_base`, "12345678" se parte en `123`, `456`, `78`. Puede acertar los primeros y últimos dígitos y errar los del medio.
+- (c) Suele andar bien: es interpretar y explicar un patrón muy frecuente en los datos de entrenamiento. Igual conviene verificar con casos de prueba.
+- (d) Muy frágil: tiende a producir una URL con el formato correcto y un número de issue inventado. Es una alucinación típica: la forma es plausible y el contenido, no verificable para el modelo.
+- Los modelos recientes pueden acertar (a) o (b), sobre todo si razonan paso a paso o usan herramientas. Lo que se evalúa no es el resultado puntual sino saber que esas respuestas no son confiables sin verificación.
+- **L3:** clasifica bien las cuatro y conecta cada una con su mecanismo (tokenización, generación token a token, recuperación de hechos puntuales).
+- **L4:** propone qué mecanismo resuelve cada caso: herramienta de ejecución de código para (a) y (b), tests para (c), búsqueda o acceso a la API de GitHub para (d).
 
-### E3 — Implementation: tokens y embeddings
+### E2 — Diagnosis: el presupuesto de contexto en palabras
 
-En el sandbox: tokenizar con un tokenizer público (por ejemplo `tiktoken`) textos en inglés, en español y código, y comparar la cantidad de tokens por palabra. Después, con un modelo de embeddings local o una API, calcular similitudes entre frases que difieren solo en una negación o en un número.
+Esta función arma el contexto para un LLM con un presupuesto de 8.000 tokens:
 
-**Qué buscar:** el costo y el contexto se miden en tokens, no en palabras, y varía por idioma y tipo de texto; los embeddings acercan frases opuestas que comparten vocabulario.
+```python
+MAX_TOKENS = 8000
+
+def fit_context(docs, budget=MAX_TOKENS):
+    """Agrega documentos al contexto hasta llenar el presupuesto."""
+    selected, used = [], 0
+    for doc in docs:
+        cost = len(doc.split())  # aproximación: 1 palabra ~ 1 token
+        if used + cost > budget:
+            break
+        selected.append(doc)
+        used += cost
+    return selected, used
+```
+
+Los documentos son 5 logs con 100 líneas de eventos JSON cada uno, como `{"user_id": 48213, "event": "payment_completed", "amount": 1250.75, "currency": "ARS"}`, seguidos de 5 notas en español de 50 oraciones cada una, como "El pipeline falló porque la tabla de origen se recreó y el modelo incremental perdió su estado."
+
+1. ¿Qué supuesto está mal y cuándo es peor?
+2. En el sandbox (`uv run --with tiktoken python`), contar los tokens reales de lo que la función selecciona, usando `o200k_base`.
+3. ¿Cómo lo arreglarías?
+
+#### Clave
+
+- El supuesto "1 palabra ≈ 1 token" depende mucho del tipo de texto. En prosa en inglés se cumple bastante; en español un poco menos; en código y JSON se rompe (llaves, comillas, números y separadores son tokens).
+- Con `o200k_base`: cada log JSON tiene 800 palabras y 3.000 tokens; cada nota en español, 850 palabras y 1.000 tokens. La función selecciona 9 documentos con 7.400 "palabras" que en realidad son 19.000 tokens: más del doble del presupuesto.
+- Arreglo: contar con el tokenizer del modelo que se va a usar. `o200k_base` es un tokenizer abierto de referencia, no el de cualquier modelo; para Claude, usar el endpoint de conteo de tokens del proveedor o medir con respuestas reales. Dejar margen para el prompt del sistema y para la respuesta, y no truncar documentos a la mitad sin avisar.
+- **L3:** identifica el supuesto, mide los tokens reales y propone contar con el tokenizer correcto.
+- **L4:** agrega criterio de selección: priorizar por relevancia en lugar de "los primeros que entran", resumir o filtrar los logs antes de meterlos (100 eventos casi iguales aportan poco), y medir si más contexto mejora la respuesta o la empeora.
+
+### E3 — Implementation: tokens por tipo de texto
+
+En el sandbox, con `tiktoken` y el encoding `o200k_base`, contar palabras (`len(texto.split())`) y tokens de estos cuatro textos, y calcular tokens por palabra:
+
+- Inglés: `The pipeline failed because the upstream table was recreated and the incremental model lost its state.`
+- Español: `El pipeline falló porque la tabla de origen se recreó y el modelo incremental perdió su estado.`
+- Código: `def dedup(rows):\n    seen = set()\n    return [r for r in rows if not (r['id'] in seen or seen.add(r['id']))]`
+- JSON: `{"user_id": 48213, "event": "payment_completed", "amount": 1250.75, "currency": "ARS"}`
+
+Repetir con `cl100k_base` y comparar. ¿Qué implica para costo y contexto?
+
+Extensión opcional: con un modelo de embeddings (local o por API), calcular la similitud coseno entre "el pago fue aprobado" y "el pago no fue aprobado", y entre "transferí 100 pesos" y "transferí 10.000 pesos". ¿Qué muestra sobre usar embeddings para buscar?
+
+#### Clave
+
+| Texto | Palabras | Tokens `o200k_base` | Tokens/palabra | Tokens `cl100k_base` |
+|-------|----------|---------------------|----------------|----------------------|
+| Inglés | 16 | 17 | 1,06 | 17 |
+| Español | 17 | 20 | 1,18 | 22 |
+| Código | 18 | 35 | 1,94 | 35 |
+| JSON | 8 | 30 | 3,75 | 30 |
+
+- El costo y la ventana de contexto se miden en tokens, y la relación con las palabras varía según idioma, tipo de texto y tokenizer: el JSON gasta más de 3 veces lo que sugiere su cantidad de palabras. El español gasta un poco más que el inglés, y menos con el tokenizer más nuevo.
+- Las cifras son de estos tokenizers abiertos; otros modelos usan otros tokenizers y dan números distintos. La forma del resultado (prosa barata, estructura cara) es lo que se generaliza.
+- Extensión: los embeddings suelen dar similitud alta entre frases opuestas que comparten casi todo el vocabulario; no distinguen bien negaciones ni magnitudes. Para búsqueda sirven para recuperar candidatos, no para decidir.
+- **L3:** mide bien y saca la implicancia para costo y contexto.
+- **L4:** traduce a decisiones: compactar los datos estructurados antes de mandarlos (eliminar campos, usar formatos más densos), presupuestar en tokens del modelo real, combinar búsqueda por embeddings con filtros exactos.
 
 ### E4 — Defense: ¿LLM o código?
 
-Te piden clasificar 50.000 tickets de soporte en 8 categorías por día. Proponer y defender una solución: LLM puro, reglas, modelo clásico o combinación. Cubrir costo, latencia, calidad, cómo se evalúa y qué pasa cuando cambia el modelo del proveedor.
+Te piden clasificar 50.000 tickets de soporte por día en 8 categorías, para rutearlos al equipo correcto. **Proponé y defendé una solución**: LLM puro, reglas, modelo clásico o una combinación. Cubrí costo, latencia, calidad, cómo se evalúa y qué pasa cuando el proveedor cambia la versión del modelo.
 
-**Qué buscar:** set de evaluación con etiquetas, comparación contra baseline barato, outputs estructurados validados, versionado de prompt/modelo, revisión humana sobre una muestra.
+#### Clave
+
+No hay una única respuesta correcta; una buena defensa cubre:
+
+- **Evaluación primero:** un set de tickets etiquetados (cientos, revisados por personas) que sirva para comparar cualquier opción con la misma métrica, ponderando el costo de rutear mal cada categoría.
+- **Baseline barato:** reglas o un modelo clásico (por ejemplo, TF-IDF más regresión logística), medidos contra el mismo set. Si alcanzan, son más baratos, rápidos y estables.
+- **Si se usa LLM:** salida estructurada validada (una de las 8 categorías, o "no sé"), costo estimado en tokens por ticket × 50.000 por día, latencia aceptable para el ruteo, y opción de usarlo solo para los casos de baja confianza del clasificador barato (cascada).
+- **Cambio de versión del proveedor:** fijar la versión del modelo, correr el set de evaluación antes de migrar, versionar el prompt junto con el código.
+- **Operación:** muestreo de revisión humana, monitoreo de la distribución de categorías, manejo de tickets en otros idiomas o con datos personales (qué se envía al proveedor).
+- **L4:** argumenta la combinación con números (costo y calidad de cada opción sobre el set) y explicita qué decisión no se le delega al modelo.
 
 ## Recursos
 

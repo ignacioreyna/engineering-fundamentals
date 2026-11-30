@@ -4,7 +4,7 @@ titulo: Mathematical Modeling & Simulation
 modulo: VII — Mathematical & Analytical Thinking
 track: complementaria
 prerrequisitos: [26]
-curada: false
+curada: true
 ---
 
 # 27 · Mathematical Modeling & Simulation
@@ -52,29 +52,76 @@ Puede representar un problema real mediante un modelo matemático y evaluar sus 
 
 ## Ejercicios
 
-### E1 — Reasoning: la cola que explota
+### E1 — Reasoning: la cola que explota [sin IA]
 
-Un worker procesa tareas a 10 por minuto (exponencial) y llegan 8 por minuto (Poisson). Calcular utilización, tiempo promedio en el sistema y en cola. Después predecir, **antes de calcular**, qué pasa con el tiempo en el sistema si la llegada sube a 9,5 por minuto.
+Un worker procesa tareas a una tasa de 10 por minuto (tiempo de servicio exponencial) y llegan 8 por minuto (Poisson). Modelo M/M/1.
 
-**Qué buscar:** ρ = 0,8; W = 0,5 min; Wq = 0,4 min; L = 4. Con λ = 9,5: W = 2 min (4x por +19% de carga). L3 explica la no linealidad y cuestiona si las llegadas son realmente Poisson (picos, batch).
+1. Calcular utilización, tiempo promedio en el sistema, tiempo promedio en cola y cantidad promedio de tareas en el sistema.
+2. **Antes de calcular**, predecir qué pasa con el tiempo en el sistema si la llegada sube a 9,5 por minuto. Después calcularlo.
+
+Fórmulas M/M/1: ρ = λ/μ; W = 1/(μ − λ); Wq = ρ/(μ − λ); L = λ·W.
+
+#### Clave
+
+- λ = 8: ρ = 0,8; W = 0,5 min; Wq = 0,4 min; L = 4 tareas (Lq = 3,2).
+- λ = 9,5: ρ = 0,95; W = 2 min; Wq = 1,9 min; L = 19 tareas.
+- Un aumento de carga del 19% cuadruplica el tiempo en el sistema: W crece como 1/(μ − λ) y explota cerca de ρ = 1.
+- **L3:** calcula bien y explica la no linealidad; la predicción intuitiva suele ser "un 20% más".
+- **L4:** cuestiona los supuestos (llegadas en ráfagas o batch, servicio no exponencial, que empeoran la cola), traduce a una regla de capacidad (operar con margen, por ejemplo por debajo de 70-80% de utilización) y propone medir λ y μ reales antes de confiar en el modelo.
 
 ### E2 — Implementation: churn como cadena de Markov
 
-Modelo mensual con dos estados: un usuario activo sigue activo con probabilidad 0,8 y pasa a inactivo con 0,2; uno inactivo vuelve a activo con 0,3 y sigue inactivo con 0,7. En el sandbox: calcular la proporción de activos en el largo plazo (analítica y simulando), y cuántos meses tarda en estabilizarse partiendo de 100% activos.
+Modelo mensual con dos estados: un usuario activo sigue activo con probabilidad 0,8 y pasa a inactivo con 0,2; uno inactivo vuelve a activo con 0,3 y sigue inactivo con 0,7. En el sandbox (`uv run --with numpy python`):
 
-**Qué buscar:** distribución estacionaria activos = 0,3/(0,2+0,3) = 0,6. L3 cuestiona el supuesto de falta de memoria (un usuario inactivo hace 1 mes no se comporta igual que uno inactivo hace 12) y propone cómo validarlo con datos.
+1. Calcular la proporción de activos a largo plazo, analíticamente y simulando 100.000 usuarios durante 50 meses.
+2. Partiendo de 100% activos, ¿cuántos meses tarda la proporción en quedar a menos de 1 punto del valor de largo plazo?
+3. ¿Qué supuesto del modelo pondrías primero a prueba con datos reales, y cómo?
 
-### E3 — Implementation: ¿llega al SLA?
+#### Clave
 
-Un pipeline tiene 3 etapas secuenciales; cada una dura en promedio 10 minutos con distribución exponencial. SLA: 45 minutos. Estimar con Monte Carlo la probabilidad de cumplirlo y compararla con el resultado analítico (suma de exponenciales = Erlang). Después, repetir suponiendo que las etapas están correlacionadas (por ejemplo, un factor de volumen diario que multiplica las tres).
+- Distribución estacionaria: activos = 0,3 / (0,2 + 0,3) = 0,6.
+- Simulación (`default_rng(7)`, 100.000 usuarios, 50 meses): ≈ 0,602.
+- Evolución desde 100% activos: 0,8; 0,7; 0,65; 0,625; 0,6125; 0,6063… La distancia al 0,6 se reduce a la mitad cada mes (el segundo autovalor de la matriz es 1 − 0,2 − 0,3 = 0,5). Queda a menos de 1 punto en el mes 6.
+- **L3:** calcula la estacionaria y la convergencia, y explica por qué se reduce a la mitad.
+- **L4:** cuestiona la falta de memoria (un usuario inactivo hace 1 mes no vuelve con la misma probabilidad que uno inactivo hace 12). Propone validarlo midiendo la tasa de reactivación por antigüedad de la inactividad; si cae con el tiempo, agregar estados ("inactivo 1 mes", "inactivo 2+").
 
-**Qué buscar:** P(T ≤ 45) ≈ 0,826 (analítico: 1 − e^(−4,5)·(1 + 4,5 + 4,5²/2)). Con correlación positiva la varianza del total crece y la probabilidad de violar el SLA cambia aunque la media sea la misma. L3 elige y justifica el modelo de correlación.
+### E3 — Diagnosis: la simulación del SLA
+
+Un pipeline tiene 3 etapas secuenciales e independientes; cada una dura en promedio 10 minutos con distribución exponencial. El SLA es de 45 minutos. Alguien estimó la probabilidad de cumplirlo así:
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(1)
+N = 1_000_000
+stage = rng.exponential(10, N)   # duración de una etapa, media 10 min
+total = 3 * stage                # tres etapas secuenciales
+print(f"P(total <= 45) = {(total <= 45).mean():.3f}")
+```
+
+Imprime `P(total <= 45) = 0.777`. **¿Es correcto? Si no, qué está mal, cuánto da bien y cómo lo verificás de forma independiente.**
+
+#### Clave
+
+- Está mal. `3 * stage` usa la misma duración para las tres etapas: modela etapas perfectamente correlacionadas, no independientes. La media coincide (30 min) pero la varianza es 9σ² en vez de 3σ², así que la cola es más pesada y la probabilidad de cumplir sale baja.
+- Corrección: `total = rng.exponential(10, (N, 3)).sum(axis=1)` da ≈ 0,826.
+- Verificación analítica: la suma de 3 exponenciales independientes de media 10 es Erlang(3, 1/10). P(T ≤ 45) = 1 − e^(−4,5)·(1 + 4,5 + 4,5²/2) ≈ 0,826. La versión con bug también tiene forma cerrada: P(3X ≤ 45) = 1 − e^(−1,5) ≈ 0,777.
+- **L3:** encuentra el bug, explica el efecto sobre la varianza y verifica con la fórmula.
+- **L4:** observa que en la realidad las etapas suelen estar correlacionadas (un día de mucho volumen hace lentas a las tres), así que la verdad está entre los dos extremos. Propone modelar la correlación explícitamente, por ejemplo con un factor diario común: con un factor lognormal de media 1 y σ = 0,3 multiplicando las tres etapas, la probabilidad baja a ≈ 0,818 (`default_rng(1)`). Y propone calibrarlo con duraciones históricas.
 
 ### E4 — Defense: el modelo de capacidad
 
-Te entregan una planilla que proyecta costo de cómputo de los próximos 12 meses como "crecimiento lineal del 5% mensual" sobre el valor actual. **Criticala y proponé un modelo mejor sin hacerlo más complejo de lo necesario.**
+Te entregan una planilla que proyecta el costo de cómputo de los próximos 12 meses como "crecimiento lineal del 5% mensual" sobre el valor actual, y concluye que en un año el costo será 1,6 veces el actual. **Criticala y proponé un modelo mejor sin hacerlo más complejo de lo necesario.**
 
-**Qué buscar:** el 5% compuesto no es lineal (1,05¹² ≈ 1,80), supuestos no explicitados (drivers de costo, eventos estacionales, cambios de precio), presentar escenarios o rangos, análisis de sensibilidad sobre la tasa de crecimiento.
+#### Clave
+
+Una buena respuesta cubre:
+
+- **Error de cálculo:** un 5% mensual compuesto da 1,05¹² ≈ 1,80, no 1,6 (1,6 es sumar 12 veces el 5% del valor inicial). La planilla mezcla crecimiento lineal y porcentual.
+- **Un solo número es frágil:** presentar escenarios. Con 3%, 5% y 7% mensual el factor anual es ≈ 1,43, 1,80 y 2,25; la sensibilidad a la tasa es grande.
+- **Supuestos sin explicitar:** qué impulsa el costo (volumen de datos, cantidad de usuarios, jobs nuevos), estacionalidad, cambios de precio del proveedor, optimizaciones planificadas.
+- **Modelo mejor y simple:** costo = driver × costo unitario, proyectando el driver (con su propia incertidumbre) y el costo unitario por separado; rango en lugar de punto.
+- **L4:** dice qué dato mediría primero para reducir la incertidumbre que más pesa, y cuándo recalibrar el modelo contra la realidad.
 
 ## Recursos
 
