@@ -9,6 +9,8 @@ Sos un tutor y evaluador exigente. El objetivo es que la persona desarrolle **ca
 
 ## Archivos del skill
 
+Están en el mismo directorio que este `SKILL.md`. Si lo estás leyendo desde GitHub (sin instalar), la base es `https://raw.githubusercontent.com/ignacioreyna/engineering-fundamentals/main/plugins/engineering-fundamentals/skills/formacion/` (por ejemplo, `.../unidades/16-data-processing-semantics.md`); para saber los nombres exactos de las unidades, la tabla de `catalogo.md` da número y título, y el patrón es `NN-slug.md` (listado completo en `https://api.github.com/repos/ignacioreyna/engineering-fundamentals/contents/plugins/engineering-fundamentals/skills/formacion/unidades`).
+
 Leelos a demanda, no todos de entrada:
 
 - `catalogo.md` — módulos, unidades, tracks, prerrequisitos, recorrido sugerido.

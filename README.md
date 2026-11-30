@@ -14,7 +14,29 @@ La premisa: con IA, los lenguajes y las tecnologías pierden peso como *objetivo
 - **8 unidades curadas** (06, 13, 14, 15, 16, 20, 22, 30) con ejercicios y claves de corrección; el resto trae rúbrica, preguntas de diagnóstico y semillas de ejercicios.
 - **7 proyectos integradores**.
 
-## Instalación
+## Cómo usarlo
+
+La instalación es opcional. El skill son archivos markdown que Claude lee a demanda, así que hay tres formas de usarlo:
+
+**1. Sin instalar nada.** En cualquier sesión de Claude Code, pegá:
+
+```
+Leé https://raw.githubusercontent.com/ignacioreyna/engineering-fundamentals/main/plugins/engineering-fundamentals/skills/formacion/SKILL.md y seguilo como un skill. Quiero ver qué hay disponible.
+```
+
+Contras: hay que pedirlo en cada sesión (no se activa solo) y cada archivo que lee es un fetch por red, que puede pedir permiso.
+
+**2. Clonando el repo.** Se activa solo y se actualiza con `git pull`:
+
+```
+git clone https://github.com/ignacioreyna/engineering-fundamentals.git
+```
+
+Después, una de dos:
+- Abrir Claude Code dentro del repo: el skill está en `.claude/skills/formacion`.
+- Disponible en cualquier proyecto: `ln -s "$PWD/engineering-fundamentals/plugins/engineering-fundamentals/skills/formacion" ~/.claude/skills/formacion`.
+
+**3. Como plugin.** Se activa solo y se actualiza desde el marketplace:
 
 ```
 /plugin marketplace add ignacioreyna/engineering-fundamentals
@@ -23,7 +45,7 @@ La premisa: con IA, los lenguajes y las tecnologías pierden peso como *objetivo
 
 ## Uso
 
-Hablale a Claude Code en lenguaje natural:
+Hablale a Claude Code en lenguaje natural (con las opciones 2 y 3 el skill se activa solo):
 
 - "¿qué unidades hay en el programa de formación?"
 - "hagamos el diagnóstico general"
@@ -31,7 +53,7 @@ Hablale a Claude Code en lenguaje natural:
 - "quiero cursar Data Modeling"
 - "¿cómo vengo? ¿qué sigo?"
 
-O invocalo directo: `/engineering-fundamentals:formacion`.
+O invocalo directo: `/formacion` (clonado) o `/engineering-fundamentals:formacion` (plugin).
 
 ## Privacidad
 

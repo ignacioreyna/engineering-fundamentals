@@ -6,6 +6,7 @@ Marketplace de un solo plugin con el skill `formacion`: programa autoservicio de
 
 - `.claude-plugin/marketplace.json` — marketplace.
 - `plugins/engineering-fundamentals/skills/formacion/` — el skill. `SKILL.md` es el router; `evaluacion.md`, `metodologia.md`, `catalogo.md`, `proyectos.md` son referencias; `unidades/NN-slug.md` una por unidad.
+- `.claude/skills/formacion` — symlink al skill, para usarlo clonando el repo sin instalar el plugin.
 - `scripts/validate_units.py` — valida frontmatter y secciones de cada unidad.
 
 ## Reglas
