@@ -1,0 +1,17 @@
+{
+  "name": "engineering-fundamentals",
+  "owner": {
+    "name": "engineering-fundamentals"
+  },
+  "metadata": {
+    "description": "Programa autoservicio de fundamentos de ingeniería para la era de la IA",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "engineering-fundamentals",
+      "source": "./plugins/engineering-fundamentals",
+      "description": "Skill interactivo de formación: catálogo de 34 unidades, diagnóstico general, evaluación por unidad y sesiones de estudio guiadas."
+    }
+  ]
+}
