@@ -21,10 +21,10 @@ La instalación es opcional. El skill son archivos markdown que Claude lee a dem
 **1. Sin instalar nada.** En cualquier sesión de Claude Code, pegá:
 
 ```
-Leé https://raw.githubusercontent.com/ignacioreyna/engineering-fundamentals/main/plugins/engineering-fundamentals/skills/formacion/SKILL.md y seguilo como un skill. Quiero ver qué hay disponible.
+Leé con curl https://raw.githubusercontent.com/ignacioreyna/engineering-fundamentals/main/plugins/engineering-fundamentals/skills/formacion/SKILL.md y seguilo como un skill. Quiero ver qué hay disponible.
 ```
 
-Contras: hay que pedirlo en cada sesión (no se activa solo) y cada archivo que lee es un fetch por red, que puede pedir permiso.
+Contras: hay que pedirlo en cada sesión (no se activa solo) y cada archivo que lee es un `curl`, que puede pedir permiso. Conviene `curl` y no WebFetch, que devuelve un resumen en lugar del texto literal.
 
 **2. Clonando el repo.** Se activa solo y se actualiza con `git pull`:
 
