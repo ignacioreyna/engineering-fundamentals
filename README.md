@@ -18,13 +18,13 @@ La premisa: con IA, los lenguajes y las tecnologías pierden peso como *objetivo
 
 La instalación es opcional. El skill son archivos markdown que Claude lee a demanda, así que hay tres formas de usarlo:
 
-**1. Sin instalar nada.** En cualquier sesión de Claude Code, pegá:
+**1. Sin instalar nada.** Requiere [`gh`](https://cli.github.com/) autenticado. En cualquier sesión de Claude Code, pegá:
 
 ```
-Leé con curl https://raw.githubusercontent.com/ignacioreyna/engineering-fundamentals/main/plugins/engineering-fundamentals/skills/formacion/SKILL.md y seguilo como un skill. Quiero ver qué hay disponible.
+Leé con `gh api -H "Accept: application/vnd.github.raw" repos/ignacioreyna/engineering-fundamentals/contents/plugins/engineering-fundamentals/skills/formacion/SKILL.md` y seguilo como un skill. Quiero ver qué hay disponible.
 ```
 
-Contras: hay que pedirlo en cada sesión (no se activa solo) y cada archivo que lee es un `curl`, que puede pedir permiso. Conviene `curl` y no WebFetch, que devuelve un resumen en lugar del texto literal.
+Contras: hay que pedirlo en cada sesión (no se activa solo) y cada archivo que lee es una llamada a `gh`, que puede pedir permiso. Conviene `gh` y no WebFetch, que devuelve un resumen en lugar del texto literal.
 
 **2. Clonando el repo.** Se activa solo y se actualiza con `git pull`:
 
