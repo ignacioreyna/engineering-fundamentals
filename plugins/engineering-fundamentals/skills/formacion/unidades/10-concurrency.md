@@ -78,7 +78,7 @@ print(balance)
 
 Imprime -60 de forma reproducible (el `sleep` amplía la ventana entre el chequeo y la escritura). Pedir: por qué, y una corrección.
 
-- *Qué buscar:* identificar check-then-act como sección crítica; lock que cubra chequeo y escritura juntos. Variación de control: "¿y si saco el `sleep`, el bug desaparece?" (no: la ventana se achica pero la race sigue; el GIL no hace atómica la secuencia).
+- *Qué buscar:* identificar check-then-act como sección crítica; lock que cubra chequeo y escritura juntos. Repregunta de profundidad: "¿y si saco el `sleep`, el bug desaparece?" (no: la ventana se achica pero la race sigue; el GIL no hace atómica la secuencia).
 
 ### E2 — Reasoning: dos locks
 
