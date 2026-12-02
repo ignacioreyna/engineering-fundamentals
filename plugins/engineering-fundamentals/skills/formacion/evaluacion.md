@@ -48,7 +48,7 @@ No leer las unidades: este protocolo usa solo `sondeo.md`, que trae por unidad u
 4. **Clasificación estimada** por unidad:
    - L3 en `pass` → `skip-probable` (L3 estimado).
    - L3 en `parcial`, o L1-L2 en `pass` → `reforzar` (L2 estimado).
-   - L3 o L1-L2 en `fail`, o "no lo conozco" sin sondear → `cursar` (L0-L1 estimado).
+   - L3 en `fail`, L1-L2 en `parcial` o `fail`, o "no lo conozco" sin sondear → `cursar` (L0-L1 estimado).
 5. **Calibración de la autopercepción**, en los dos sentidos: cuántas "lo domino" se confirmaron y cuántas "no lo conozco" resultaron mejor de lo declarado. Una brecha grande en cualquiera de los dos sentidos es un dato útil en sí mismo.
 6. **Recorrido recomendado.** Proponer las 3-5 próximas unidades priorizando `reforzar` y `cursar` del track, respetando prerrequisitos. Confirmar un `skip-probable` con el Protocolo B solo si la persona lo quiere saltear y es prerrequisito de algo que va a cursar.
 7. Guardar en el archivo de progreso con `fuente: diagnostico-general`, con el resultado de cada pregunta en el historial.
@@ -59,7 +59,7 @@ Objetivo: asignar un nivel confirmado (L0-L4) a una unidad. Es lo que habilita e
 
 1. Leer la unidad completa (`unidades/NN-*.md`): rúbrica, preguntas de diagnóstico y ejercicios.
 2. **Escalera de 4-6 ítems**, de menor a mayor nivel:
-   - 1 ítem L1-L2 (explicar o aplicar un concepto; de `Preguntas de diagnóstico`).
+   - 1 ítem L1-L2 (explicar o aplicar un concepto; de `Preguntas de diagnóstico`). Elegir los ejercicios L3 primero y que el L1-L2 **no toque su concepto**: si el L3 trata de un cursor incremental, el L1-L2 no puede preguntar qué columna usar como cursor. Una pregunta previa sobre el mismo tema es una pista por orden.
    - 2-3 ítems L3, de los cuales **al menos uno** es un Reasoning o Diagnosis de la unidad, con su clave.
    - 1 ítem L4 de *Defense* (trade-offs, alternativas, cambio de requerimientos). Solo si pasó los L3.
 3. **Corte temprano.** Si falla claramente los ítems de un nivel, no seguir subiendo.

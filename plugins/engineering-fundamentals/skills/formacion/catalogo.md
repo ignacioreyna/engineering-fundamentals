@@ -3,9 +3,9 @@
 34 unidades en 9 módulos. Cada unidad vive en `unidades/NN-slug.md`.
 
 **Tracks**
-- **core** — Core Engineering: lo que todo ingeniero necesita.
-- **data-platform** — Data & Platform Specialization.
-- **complementaria** — Complementary Specialization.
+- **core** — Core Engineering: lo que todo ingeniero necesita. 17 unidades: 01-12, 23, 29, 30, 32, 34.
+- **data-platform** — Data & Platform Specialization. 13 unidades: 13-22, 24, 25, 33.
+- **complementaria** — Complementary Specialization. 4 unidades: 26, 27, 28, 31.
 
 Todas las unidades traen preguntas de diagnóstico y 4 ejercicios (Reasoning, Implementation, Diagnosis, Defense) con clave de corrección verificada.
 
