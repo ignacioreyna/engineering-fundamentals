@@ -38,6 +38,13 @@ Objetivo: un mapa *estimado* de las 34 unidades en ~20-30 minutos, para saber po
 
 No leer las unidades: este protocolo usa solo `sondeo.md`, que trae por unidad una pregunta L1-L2 y una L3 con lo que hay que buscar en la respuesta.
 
+**Criterio del sondeo: permisivo.** El sondeo es una pregunta por unidad en un chat rápido. Sirve para ordenar, no para confirmar, así que la severidad queda para el Protocolo B. Acá las reglas 3 y 5 se reemplazan por esta escala:
+
+- **pass**: aparece la idea central de *Buscar*, aunque la respuesta sea breve, informal o no la justifique.
+- **parcial**: la idea central aparece incompleta o mezclada con un error, o la respuesta salió `con pista`.
+- **fail**: la idea central falta o está equivocada.
+- Ante la duda entre dos resultados, el mayor. Un `skip-probable` inflado se corrige en el Protocolo B; una unidad mal mandada a `cursar` desanima sin motivo.
+
 1. **Track.** Preguntar qué track le interesa (core / data-platform / complementaria / todos). Las unidades fuera del track quedan `sin-evaluar` salvo que la persona quiera incluirlas.
 2. **Autodeclaración en texto libre.** Mostrar el catálogo compacto del track (número y nombre por módulo) y pedir, en un solo mensaje, que liste los números en dos grupos: **"lo domino"** y **"lo conozco algo"**. El resto se toma como "no lo conozco". No usar `AskUserQuestion` acá: las unidades de un módulo no entran en sus opciones.
 3. **Sondeo** con `sondeo.md`, en tandas de 3-4 preguntas, con un máximo de ~12 en total:
@@ -55,7 +62,7 @@ No leer las unidades: este protocolo usa solo `sondeo.md`, que trae por unidad u
 
 ## Protocolo B — Evaluación por unidad
 
-Objetivo: asignar un nivel confirmado (L0-L4) a una unidad. Es lo que habilita el skip.
+Objetivo: asignar un nivel confirmado (L0-L4) a una unidad. Es lo que habilita el skip. Acá se aplican todas las reglas del evaluador con su criterio estricto: es donde el nivel tiene que ser confiable.
 
 1. Leer la unidad completa (`unidades/NN-*.md`): rúbrica, preguntas de diagnóstico y ejercicios.
 2. **Escalera de 4-6 ítems**, de menor a mayor nivel:

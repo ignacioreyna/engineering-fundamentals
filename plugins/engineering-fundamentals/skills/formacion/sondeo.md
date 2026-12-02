@@ -1,6 +1,6 @@
 # Sondeo — diagnóstico general
 
-Dos preguntas por unidad para el Protocolo A de `evaluacion.md`: una **L1-L2** (explicar o aplicar el concepto) y una **L3** (aplicarlo con autonomía o verificar). Se responden en el chat en pocos minutos. *Buscar:* es lo que tiene que aparecer en la respuesta para un `pass`; no mostrarlo antes de que responda.
+Dos preguntas por unidad para el Protocolo A de `evaluacion.md`: una **L1-L2** (explicar o aplicar el concepto) y una **L3** (aplicarlo con autonomía o verificar). Se responden en el chat en pocos minutos. *Buscar:* describe una respuesta completa; para un `pass` alcanza con su idea central, aunque la respuesta sea breve (criterio permisivo, ver Protocolo A). No mostrarlo antes de que responda.
 
 Ninguna repite los ejercicios E1-E4 de la unidad, que se reservan para la evaluación por unidad.
 
