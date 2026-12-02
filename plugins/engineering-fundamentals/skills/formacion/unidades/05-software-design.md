@@ -88,7 +88,7 @@ def procesar_promos(db_path):
     return enviados
 ```
 
-### E1 — Reasoning: el efecto de un cambio [sin IA]
+### E1 — Reasoning: cambios sobre `procesar_promos` [sin IA]
 
 Para cada cambio, ¿qué líneas de `procesar_promos` hay que tocar y qué habría que probar de nuevo?
 
@@ -108,7 +108,9 @@ Después, proponé los cortes (sin escribir código) que harían que cada cambio
 - **L3:** identifica los tres motivos de cambio y propone cortes alineados a ellos.
 - **L4:** nota que la regla de negocio como función pura se testea sin base ni mail, y que no hace falta abstraer el acceso a datos si nadie planea cambiarlo (YAGNI).
 
-### E2 — Diagnosis: la subclase que no cumple el contrato
+**Repregunta:** nuevo cambio: los clientes que se dieron de baja de las promos (columna `acepta_promos`) no reciben nada. Con tus cortes, ¿qué piezas se tocan? → **Esperado:** dos: el acceso a datos (leer el campo nuevo) y la decisión de a quién notificar (regla de negocio, pura y testeable). El notificador y el armado del mensaje no cambian. Un cambio puede cruzar dos cortes: lo que se evalúa es que los cortes sigan motivos de cambio y que la regla nueva quede en la parte pura, no en el notificador ni en el SQL a escondidas.
+
+### E2 — Diagnosis: jerarquía de exportadores
 
 ```python
 class Exportador:
@@ -141,6 +143,8 @@ Funcionaba con dos `ExportadorCSV`. Alguien agregó un `ExportadorEmail` a la li
 - Rediseño: separar las capacidades (interfaz segregada). Un `Protocol` `Exportador` con `exportar` y otro `ExportadorIncremental` con `exportar_incremental`; el job nocturno recibe solo `ExportadorIncremental` y el type checker impide pasarle uno de email. O composición: el filtro incremental es una función aparte que se aplica antes de cualquier exportador (`e.exportar(filtrar_desde(filas, desde))`), y la jerarquía desaparece.
 - **L3:** nombra la violación, propone una de las dos soluciones y explica cómo previene el error.
 - **L4:** señala el estado parcial como problema propio (atomicidad o idempotencia del job) y prefiere la composición porque elimina la necesidad del método en todas las clases.
+
+**Repregunta:** si `ExportadorEmail.exportar_incremental` hiciera `pass` en vez de lanzar la excepción, ¿el job anda? ¿Se sigue violando el principio? → **Esperado:** el job termina y los dos CSV escriben, pero el email no exporta nada sin avisar (verificado ejecutando). Se sigue violando Liskov: la postcondición del contrato (exportar las filas desde `desde`) no se cumple. Es peor que la excepción, porque la falla se vuelve silenciosa.
 
 ### E3 — Implementation: refactor protegido por un test de caracterización
 

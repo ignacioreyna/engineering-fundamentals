@@ -81,7 +81,9 @@ comunes = [x for x in a if bisect_contains(b_ordenada, x)]   # búsqueda binaria
 - **L3:** identifica que (B) es cuadrática y estima órdenes de magnitud correctos.
 - **L4:** compara (C) con un set (O(n) promedio pero más memoria y peor localidad) y explica cuándo convendría cada uno.
 
-### E2 — Diagnosis: el dedup que tarda minutos
+**Repregunta:** alguien "arregla" (B) así: `comunes = [x for x in a if x in set(b)]`. ¿Qué complejidad tiene? → **Esperado:** sigue siendo O(n²): la condición se evalúa por cada `x`, así que `set(b)` se reconstruye n veces (O(n) cada una). Hay que construir el set una vez fuera de la comprensión. Verificado ejecutando: al duplicar n el tiempo crece ~x3-4, con el set afuera crece ~x2.
+
+### E2 — Diagnosis: deduplicación de registros
 
 Esta función tarda varios minutos con 200.000 registros:
 
@@ -107,6 +109,8 @@ Pedidos: causa, complejidad, fix, y cómo verificarías que el fix no cambia el 
 - Verificación: comparar la salida vieja y la nueva sobre los mismos datos (`assert dedup(r) == dedup_set(r)`) con datos que tengan duplicados.
 - **L3:** causa, fix y verificación de equivalencia.
 - **L4:** además mide el crecimiento para confirmar la hipótesis en vez de asumirla, y menciona el costo en memoria del set.
+
+**Repregunta:** ahora, por cada `(user_id, fecha)` hay que quedarse con el registro de `ts` más reciente, no con el primero. ¿Cómo cambia la estructura y la complejidad? → **Esperado:** un `dict` clave → registro, reemplazando si `r["ts"]` es mayor: sigue siendo O(n) promedio con una pasada. El set ya no alcanza porque hay que guardar el registro, no solo la clave. Tiene que decidir el orden de salida (el dict conserva el orden de primera aparición de cada clave) y qué hacer con empates de `ts`.
 
 ### E3 — Implementation: caché LRU en O(1)
 

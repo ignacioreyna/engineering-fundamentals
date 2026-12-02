@@ -23,7 +23,7 @@ Una sesión dura lo que la persona quiera; puede cortarse y retomarse (el progre
 2. **Predicción inicial.** Antes de explicar nada, una pregunta de Reasoning sobre el tema. Activa el conocimiento previo y deja ver el punto de partida.
 3. **Ciclo por tema** (uno o dos temas por sesión, no todos):
    - Explicación corta, anclada en un ejemplo concreto. Socrática: preguntar más que exponer.
-   - Un ejercicio de la unidad (alternar modalidades a lo largo de la unidad).
+   - Un ejercicio de la unidad (alternar modalidades a lo largo de la unidad). Implementation y Defense se usan tal cual. Los Reasoning y Diagnosis originales se reservan para la evaluación: en estudio se practica una **variante** (mismo concepto, datos o condiciones distintas), con la clave derivada de la original y verificada en el sandbox.
    - Verificación: correr el código en el sandbox, contrastar con la clave o con la documentación.
    - Conectar con la tecnología vehículo: "esto es lo que hace Snowflake cuando…".
 4. **Cierre.** Una pregunta de control del tema visto. Actualizar el progreso (temas cubiertos, nivel en curso si cambió con evidencia, próximos pasos).
@@ -31,7 +31,7 @@ Una sesión dura lo que la persona quiera; puede cortarse y retomarse (el progre
 
 ## Uso del sandbox
 
-Los ejercicios con código se escriben en `~/.engineering-fundamentals/sandbox/NN/` (crear si no existe). Preferir Python o SQL (DuckDB o SQLite) porque corren localmente sin infraestructura. Si un ejercicio necesita un paquete, usar `uv run --with <paquete>` para no ensuciar el entorno de la persona.
+Los ejercicios con código se escriben en `~/.engineering-fundamentals/sandbox/NN/` (crear si no existe). Preferir Python o SQL (DuckDB o SQLite) porque corren localmente sin infraestructura. Si un ejercicio necesita un paquete, usar `uv run -p 3.12 --with <paquete>==<versión>` para no ensuciar el entorno de la persona y obtener los mismos resultados que las claves: cada unidad indica las versiones con las que se verificaron. Si `uv` no está instalado, avisar y ofrecer el comando de instalación de su documentación. Detrás de un proxy con inspección TLS, `uv` puede fallar con `UnknownIssuer`; `--native-tls` usa los certificados del sistema.
 
 ## Recursos
 

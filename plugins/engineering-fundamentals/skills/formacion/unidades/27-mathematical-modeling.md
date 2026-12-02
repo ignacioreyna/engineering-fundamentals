@@ -34,7 +34,7 @@ Puede representar un problema real mediante un modelo matemático y evaluar sus 
 | L0 | No reconoce que un problema operativo (colas, capacidad, churn) admite un modelo cuantitativo. |
 | L1 | Explica qué es una cadena de Markov, la ley de Little y una simulación Monte Carlo. |
 | L2 | Aplica una fórmula conocida (M/M/1, Little) o una simulación dada, pero no cuestiona los supuestos. |
-| L3 | Modela un problema real eligiendo la representación adecuada, explicita supuestos, verifica el modelo contra un caso conocido y hace análisis de sensibilidad sobre el parámetro más incierto. |
+| L3 | Modela un problema operativo concreto eligiendo la representación adecuada, explicita supuestos, verifica el modelo contra un caso conocido y hace análisis de sensibilidad sobre el parámetro más incierto. |
 | L4 | Decide cuánto modelo hace falta (cuenta en servilleta vs. simulación), identifica cuándo un supuesto invalida la conclusión y comunica el resultado como rango, no como número exacto. |
 
 ## Preguntas de diagnóstico
@@ -52,7 +52,7 @@ Puede representar un problema real mediante un modelo matemático y evaluar sus 
 
 ## Ejercicios
 
-### E1 — Reasoning: la cola que explota [sin IA]
+### E1 — Reasoning: worker con cola M/M/1 [sin IA]
 
 Un worker procesa tareas a una tasa de 10 por minuto (tiempo de servicio exponencial) y llegan 8 por minuto (Poisson). Modelo M/M/1.
 
@@ -69,9 +69,11 @@ Fórmulas M/M/1: ρ = λ/μ; W = 1/(μ − λ); Wq = ρ/(μ − λ); L = λ·W.
 - **L3:** calcula bien y explica la no linealidad; la predicción intuitiva suele ser "un 20% más".
 - **L4:** cuestiona los supuestos (llegadas en ráfagas o batch, servicio no exponencial, que empeoran la cola), traduce a una regla de capacidad (operar con margen, por ejemplo por debajo de 70-80% de utilización) y propone medir λ y μ reales antes de confiar en el modelo.
 
+**Repregunta:** con λ = 9,5 y la misma tasa de servicio, si el tiempo de servicio fuera constante (M/D/1) en lugar de exponencial, ¿la cola es mayor, igual o menor? → **Esperado:** menor: la variabilidad del servicio alimenta la cola. Por Pollaczek-Khinchine, Wq = ρ/(2μ(1−ρ)) = 0,95 min, la mitad que en M/M/1 (1,9 min). Pero sigue explotando cerca de ρ = 1: bajar la variabilidad no reemplaza el margen de capacidad.
+
 ### E2 — Implementation: churn como cadena de Markov
 
-Modelo mensual con dos estados: un usuario activo sigue activo con probabilidad 0,8 y pasa a inactivo con 0,2; uno inactivo vuelve a activo con 0,3 y sigue inactivo con 0,7. En el sandbox (`uv run --with numpy python`):
+Modelo mensual con dos estados: un usuario activo sigue activo con probabilidad 0,8 y pasa a inactivo con 0,2; uno inactivo vuelve a activo con 0,3 y sigue inactivo con 0,7. En el sandbox (`uv run -p 3.12 --with numpy==2.5.5 python`):
 
 1. Calcular la proporción de activos a largo plazo, analíticamente y simulando 100.000 usuarios durante 50 meses.
 2. Partiendo de 100% activos, ¿cuántos meses tarda la proporción en quedar a menos de 1 punto del valor de largo plazo?
@@ -80,7 +82,7 @@ Modelo mensual con dos estados: un usuario activo sigue activo con probabilidad 
 #### Clave
 
 - Distribución estacionaria: activos = 0,3 / (0,2 + 0,3) = 0,6.
-- Simulación (`default_rng(7)`, 100.000 usuarios, 50 meses): ≈ 0,602.
+- Simulación (`default_rng(7)`, 100.000 usuarios, 50 meses, numpy 2.5.5): ≈ 0,602.
 - Evolución desde 100% activos: 0,8; 0,7; 0,65; 0,625; 0,6125; 0,6063… La distancia al 0,6 se reduce a la mitad cada mes (el segundo autovalor de la matriz es 1 − 0,2 − 0,3 = 0,5). Queda a menos de 1 punto en el mes 6.
 - **L3:** calcula la estacionaria y la convergencia, y explica por qué se reduce a la mitad.
 - **L4:** cuestiona la falta de memoria (un usuario inactivo hace 1 mes no vuelve con la misma probabilidad que uno inactivo hace 12). Propone validarlo midiendo la tasa de reactivación por antigüedad de la inactividad; si cae con el tiempo, agregar estados ("inactivo 1 mes", "inactivo 2+").
@@ -108,6 +110,8 @@ Imprime `P(total <= 45) = 0.777`. **¿Es correcto? Si no, qué está mal, cuánt
 - Verificación analítica: la suma de 3 exponenciales independientes de media 10 es Erlang(3, 1/10). P(T ≤ 45) = 1 − e^(−4,5)·(1 + 4,5 + 4,5²/2) ≈ 0,826. La versión con bug también tiene forma cerrada: P(3X ≤ 45) = 1 − e^(−1,5) ≈ 0,777.
 - **L3:** encuentra el bug, explica el efecto sobre la varianza y verifica con la fórmula.
 - **L4:** observa que en la realidad las etapas suelen estar correlacionadas (un día de mucho volumen hace lentas a las tres), así que la verdad está entre los dos extremos. Propone modelar la correlación explícitamente, por ejemplo con un factor diario común: con un factor lognormal de media 1 y σ = 0,3 multiplicando las tres etapas, la probabilidad baja a ≈ 0,818 (`default_rng(1)`). Y propone calibrarlo con duraciones históricas.
+
+**Repregunta:** si el SLA fuera de 20 minutos (por debajo de la media de 30), ¿el código con bug sobreestima o subestima la probabilidad de cumplir? → **Esperado:** la sobreestima: con el bug P(3X ≤ 20) = 1 − e^(−2/3) ≈ 0,487, y la correcta (Erlang) es 1 − e^(−2)·(1 + 2 + 2) ≈ 0,323. Más varianza engorda las dos colas: por encima de la media baja la probabilidad, por debajo la sube. El bug no tiene un signo fijo; depende de dónde cae el SLA.
 
 ### E4 — Defense: el modelo de capacidad
 

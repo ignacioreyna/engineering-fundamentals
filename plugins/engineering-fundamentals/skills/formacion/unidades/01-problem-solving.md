@@ -89,7 +89,9 @@ Con `xs = [3, 8, 15, 21, 34, 42, 57]` y `objetivo = 40`:
 - **L3:** traza correcta, invariante enunciado y el ciclo infinito explicado por "el rango no decrece".
 - **L4:** además argumenta terminación en general (función de variante `hi - lo`) y nota que la versión rota también cuelga buscando cualquier valor mayor al último `xs[mid]` cuando el rango queda de uno o dos elementos.
 
-### E2 — Diagnosis: el promedio móvil que pierde el último día
+**Repregunta:** con el código original salvo `hi = mid - 1` cambiado por `hi = mid`, ¿qué pasa buscando 40? ¿Y buscando 100? → **Esperado:** con 40 cuelga: llega a `lo = hi = 5`, `xs[5] = 42 > 40`, `hi = mid = 5` y el estado no cambia. Con 100 devuelve -1, porque siempre toma la rama `lo = mid + 1`, que sí achica el rango. La rama que no excluye `mid` rompe la terminación solo cuando se ejecuta con `lo == hi` (verificado ejecutando).
+
+### E2 — Diagnosis: suma móvil de ventas
 
 El reporte de ventas con suma móvil de 7 días nunca muestra el último día. La función:
 
@@ -111,6 +113,8 @@ Pedidos: (a) el input más chico que demuestra el bug, (b) la causa, (c) el fix,
 - (d) `1 <= k <= len(xs)`. Sin esa precondición, con el fix y `k = 0` devuelve `[0, 0, 0]` para una lista de 2 elementos, que no tiene sentido; con `k > len(xs)` devuelve `[]`.
 - **L3:** encuentra el input mínimo razonando sobre la cantidad de ventanas (no probando al azar) y declara la precondición.
 - **L4:** además señala que `sum(xs[i:i+k])` es O(n·k) y propone la suma acumulada O(n) (sumar el que entra y restar el que sale).
+
+**Repregunta:** `xs` trae una venta por día, pero los días sin ventas no aparecen en la lista. Con el fix, ¿cada valor sigue siendo "la suma de los últimos 7 días"? → **Esperado:** no: la ventana es de 7 *posiciones*, no de 7 días de calendario; con huecos abarca más de 7 días. Hay que completar las fechas faltantes con 0 o ventanear por rango de fechas (en SQL, `RANGE` sobre la fecha en vez de `ROWS`).
 
 ### E3 — Implementation: de "sesiones" a especificación
 

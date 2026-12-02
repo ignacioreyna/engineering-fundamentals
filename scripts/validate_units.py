@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Valida que cada unidad tenga frontmatter y secciones obligatorias.
+"""Valida las unidades (frontmatter, secciones, ejercicios, repreguntas) y sondeo.md.
 
 Uso: python3 scripts/validate_units.py
 """
@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-UNITS_DIR = ROOT / "plugins/engineering-fundamentals/skills/formacion/unidades"
+SKILL_DIR = ROOT / "plugins/engineering-fundamentals/skills/formacion"
+UNITS_DIR = SKILL_DIR / "unidades"
+SONDEO = SKILL_DIR / "sondeo.md"
 EXPECTED_COUNT = 34
 
 REQUIRED_KEYS = ["id", "titulo", "modulo", "track", "prerrequisitos", "curada"]
@@ -60,6 +62,27 @@ def validate(path: Path) -> list[str]:
             errors.append(f"unidad curada con {claves} '#### Clave' (mínimo 4)")
         if "[sin IA]" not in text:
             errors.append("unidad curada sin ejercicio '[sin IA]'")
+    verificables = len(re.findall(r"^### E\d — (?:Reasoning|Diagnosis)\b", text, re.M))
+    repreguntas = len(re.findall(r"^\*\*Repregunta:\*\* .+ → \*\*Esperado:\*\* .+", text, re.M))
+    if repreguntas < verificables:
+        errors.append(f"{verificables} ejercicios Reasoning/Diagnosis y {repreguntas} repreguntas")
+    return errors
+
+
+def validate_sondeo(units: list[Path]) -> list[str]:
+    if not SONDEO.exists():
+        return ["falta sondeo.md"]
+    text = SONDEO.read_text(encoding="utf-8")
+    errors = []
+    for path in units:
+        nn = path.name[:2]
+        match = re.search(rf"^### {nn} — .*?(?=^### |\Z)", text, re.M | re.S)
+        if not match:
+            errors.append(f"sondeo.md sin entrada {nn}")
+            continue
+        for level in ("L1-L2", "L3"):
+            if not re.search(rf"^- \*\*{level}:\*\* .+\*Buscar:\*", match.group(0), re.M):
+                errors.append(f"sondeo.md {nn} sin pregunta {level} con *Buscar:*")
     return errors
 
 
@@ -76,8 +99,14 @@ def main() -> int:
             print(f"{path.name}:")
             for error in errors:
                 print(f"  - {error}")
+    sondeo_errors = validate_sondeo(units)
+    if sondeo_errors:
+        failed = True
+        print("sondeo.md:")
+        for error in sondeo_errors:
+            print(f"  - {error}")
     if not failed:
-        print(f"OK: {len(units)} unidades válidas")
+        print(f"OK: {len(units)} unidades y sondeo.md válidos")
     return 1 if failed else 0
 
 

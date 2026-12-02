@@ -51,7 +51,7 @@ Puede resolver un mismo problema utilizando distintos paradigmas y explicar las 
 
 ## Ejercicios
 
-### E1 — Reasoning: predecir mutaciones [sin IA]
+### E1 — Reasoning: salida de un script con diccionarios [sin IA]
 
 ¿Qué imprime cada `print`?
 
@@ -84,7 +84,9 @@ True
 - **L3:** las tres líneas bien, explicando copia superficial y aliasing.
 - **L4:** propone la versión sin side effects (`return {**registro, "email": registro["email"].lower()}`) y menciona `copy.deepcopy` o estructuras inmutables como alternativas, con su costo.
 
-### E2 — Diagnosis: carritos que se pisan
+**Repregunta:** si `copia["tags"].append("nuevo")` se reemplaza por `copia["tags"] = copia["tags"] + ["nuevo"]`, ¿qué imprime `print(original)`? → **Esperado:** `{'id': 99, 'email': 'ana@mail.com', 'tags': ['vip']}`. `+` crea una lista nueva y la asignación solo cambia a qué apunta `copia["tags"]`; la lista compartida no se muta. El resto no cambia (verificado ejecutando).
+
+### E2 — Diagnosis: clase `Carrito`
 
 ```python
 class Carrito:
@@ -111,6 +113,8 @@ Se espera `1 2`. ¿Qué imprime, por qué, y cómo se arregla?
 - Mismo mecanismo que el argumento por defecto mutable (`def f(x, lista=[])`).
 - **L3:** causa y fix.
 - **L4:** conecta con el argumento por defecto mutable y propone un diseño inmutable (agregar devuelve un carrito nuevo) explicando cuándo conviene.
+
+**Repregunta:** se cambia a `items = ()` (atributo de clase) y `agregar` hace `self.items = self.items + (item,)`. ¿Qué imprime? → **Esperado:** `1 2`. La asignación crea un atributo **de instancia** que oculta al de clase; la tupla de la clase nunca se muta y queda `()`. El problema no era el atributo de clase en sí, sino mutarlo compartido (verificado ejecutando).
 
 ### E3 — Implementation: un problema, tres paradigmas
 

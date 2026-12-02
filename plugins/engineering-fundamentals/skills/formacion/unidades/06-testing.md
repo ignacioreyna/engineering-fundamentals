@@ -54,7 +54,7 @@ Puede diseñar una estrategia de testing que detecte errores en una implementaci
 
 ## Ejercicios
 
-### E1 — Diagnosis: la función que pasa sus tests [sin IA]
+### E1 — Diagnosis: unión de intervalos [sin IA]
 
 Escribir en el sandbox `intervals.py` y `test_intervals.py`:
 
@@ -101,9 +101,11 @@ Fix: `for start, end in sorted(intervals)` y `max(...)`. Verificado: con el fix,
 
 **L3:** encuentra ambos bugs sin pistas y los convierte en tests que fallan. Encontrar uno solo es L2. Nota para el evaluador: el docstring no dice si el input viene ordenado; si la persona pregunta por el contrato antes de responder, es buena señal (L3-L4).
 
+**Repregunta:** si el contrato dijera que los intervalos son semiabiertos `[a, b)`, ¿qué debería devolver `merge_intervals([[1, 2], [2, 3]])` y qué devuelve hoy? → **Esperado:** hoy devuelve `[[1, 3]]` (verificado ejecutando), correcto para cerrados porque comparten el punto 2. Con semiabiertos `[1, 2)` y `[2, 3)` no se solapan: si el contrato es "unir los que se solapan", la condición pasa a `start < last[1]` y deben quedar separados. Si el contrato es "unir los contiguos", se unen igual: el borde lo define el contrato, no el código.
+
 ### E2 — Implementation: property-based testing
 
-Con `uv run --with pytest --with hypothesis pytest`, escribir tests de propiedades para `merge_intervals` de E1 que **no** dependan de conocer los bugs: tienen que encontrarlos solos. Se puede usar IA.
+Con `uv run -p 3.12 --with pytest==9.2.0 --with hypothesis==6.170.27 pytest`, escribir tests de propiedades para `merge_intervals` de E1 que **no** dependan de conocer los bugs: tienen que encontrarlos solos. Se puede usar IA.
 
 Pregunta de Defense: ¿qué propiedades elegiste y cuál encontró cada bug?
 
@@ -141,12 +143,14 @@ def test_idempotente(xs):
 ```
 
 - `test_misma_union` (la salida cubre exactamente los mismos puntos que la entrada) encuentra el bug de contención; Hypothesis lo reduce a algo como `[[0, 1], [0, 0]]`.
-- `test_ordenado_y_disjunto` encuentra el de input desordenado **solo si chequea que cada intervalo sea válido** (`a <= b`). Sin esa línea pasa: el bug produce intervalos invertidos como `[8, 2]` que no violan el orden entre intervalos. Es una buena repregunta: "¿por qué tu propiedad de orden no lo encontró?".
+- `test_ordenado_y_disjunto` encuentra el de input desordenado **solo si chequea que cada intervalo sea válido** (`a <= b`). Sin esa línea pasa: el bug produce intervalos invertidos como `[8, 2]` que no violan el orden entre intervalos.
 - `test_idempotente` pasa con el código roto: una propiedad válida pero débil.
 
 **L3:** al menos la propiedad de unión (o equivalente: oráculo contra una implementación ingenua por puntos). **L4:** explica por qué la idempotencia es débil y qué propiedad es más fuerte.
 
-### E3 — Reasoning: el mock que no mockea
+**Repregunta:** si tu propiedad de orden no chequea `a <= b` en cada intervalo, ¿encuentra el bug del input desordenado? ¿Por qué? → **Esperado:** no: el bug produce intervalos invertidos como `[8, 2]`, que no violan el orden *entre* intervalos (`b1 < a2`). Hace falta la validez de cada intervalo o la propiedad de unión.
+
+### E3 — Reasoning: test de expiración con `patch`
 
 ```python
 # billing.py
@@ -178,6 +182,8 @@ def test_expired(_):
 - `from time import time` copia la referencia a la función dentro de `billing` al importar. `patch("time.time")` reemplaza el atributo del módulo `time`, pero `billing.time` sigue apuntando a la función original. `is_expired` usa la hora real (~1.7e9), así que siempre está vencido.
 - Fix: patchear donde se usa, `@patch("billing.time", return_value=1000.0)` (verificado: ambos pasan). Mejor aún para diseño: inyectar el reloj (`now: Callable[[], float] = time`) y evitar el patch.
 - **L3:** predice ambos resultados y explica la causa (dónde se busca el nombre). Lo central es notar que el test verde no probaba nada. **L4:** propone inyección de dependencias y explica por qué es más robusto que patchear.
+
+**Repregunta:** si `billing.py` hiciera `import time` y usara `time.time() - created_at`, con los mismos tests (`@patch("time.time")`), ¿qué pasa? → **Esperado:** ambos pasan, y por la razón correcta: `time.time` se busca en el módulo `time` en cada llamada, así que ve el patch. La regla es patchear donde se busca el nombre, no donde se define (verificado con pytest 9.2.0).
 
 ### E4 — Defense: ¿confiás en estos tests?
 

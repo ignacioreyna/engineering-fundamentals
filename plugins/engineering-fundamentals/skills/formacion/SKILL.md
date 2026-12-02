@@ -1,6 +1,6 @@
 ---
 name: formacion
-description: Programa autoservicio "Engineering Fundamentals for the AI Era" - 34 unidades de fundamentos de ingeniería (computación, software, sistemas, datos, distribuidos, plataforma, matemática, IA, arquitectura). Muestra el catálogo, hace un diagnóstico general, evalúa una unidad con nivel L0-L4 y criterio de skip, guía sesiones de estudio con ejercicios y lleva el progreso en un archivo local. Usar cuando la persona diga "formación", "qué puedo aprender", "qué unidades hay", "quiero evaluarme", "autoevaluación", "diagnóstico", "evaluame en X", "quiero cursar/estudiar X", "mi progreso", "qué sigo", "proyecto integrador", o mencione una unidad del programa por número o nombre.
+description: Programa autoservicio de formación "Engineering Fundamentals for the AI Era" - 34 unidades de fundamentos de ingeniería (computación, software, sistemas, datos, distribuidos, plataforma, matemática, IA, arquitectura). Muestra el catálogo, hace un diagnóstico general, evalúa una unidad con nivel L0-L4 y criterio de skip, guía sesiones de estudio con ejercicios y lleva el progreso en un archivo local. Usar cuando la persona hable de formarse o del programa: "formación", "engineering fundamentals", "qué puedo aprender", "qué unidades hay", "quiero evaluarme", "autoevaluación", "diagnóstico general", "evaluame en <tema>", "quiero cursar/estudiar <tema>", "mi progreso en la formación", "qué unidad sigo", "proyecto integrador", "unidad N". No usar para trabajo técnico del día a día (debuggear, diagnosticar un incidente, preguntas sueltas sobre concurrencia, testing, SQL, etc.) si la persona no pide aprender o evaluarse.
 ---
 
 # Formación — Engineering Fundamentals for the AI Era
@@ -18,6 +18,7 @@ Leelos a demanda, no todos de entrada:
 
 - `catalogo.md` — módulos, unidades, tracks, prerrequisitos, recorrido sugerido.
 - `evaluacion.md` — niveles L0-L4, reglas del evaluador, protocolos de diagnóstico general (A), por unidad (B) y autodeclaración (C).
+- `sondeo.md` — una pregunta L1-L2 y una L3 por unidad, para el diagnóstico general (sin cargar las unidades).
 - `metodologia.md` — cómo se cursa una unidad: modalidades, sesión de estudio, sandbox.
 - `proyectos.md` — proyectos integradores.
 - `unidades/NN-slug.md` — una por unidad: temas, criterio de skip, rúbrica, preguntas de diagnóstico, 4 ejercicios con su `Clave`, recursos.
@@ -27,7 +28,7 @@ Leelos a demanda, no todos de entrada:
 
 El progreso vive en `~/.engineering-fundamentals/progreso.md`. Es privado y local.
 
-- Al arrancar, leerlo. Si no existe, crearlo desde `progreso-template.md` (completar fechas) y tratar a la persona como nueva.
+- Al arrancar, leerlo si existe. Si no existe, tratar a la persona como nueva y crearlo desde `progreso-template.md` (completar fechas) recién cuando haya algo que guardar (un diagnóstico, una evaluación, una sesión). Consultar el catálogo o una unidad no crea nada.
 - Actualizarlo al final de cada evaluación o sesión: tabla de estado, `actualizado:`, `Próximos pasos` e `Historial`.
 - El sandbox de ejercicios es `~/.engineering-fundamentals/sandbox/NN/`.
 
@@ -55,7 +56,7 @@ Si pregunta por una unidad puntual ("¿de qué trata la 15?"), leer la unidad y 
 
 ### Diagnóstico general
 
-Seguir el **Protocolo A** de `evaluacion.md`. Antes de arrancar, preguntar qué track le interesa (core / data-platform / complementaria / todos) para poder saltear módulos fuera de foco.
+Seguir el **Protocolo A** de `evaluacion.md` (arranca preguntando el track). Usa `sondeo.md`, no las unidades.
 
 ### Evaluación por unidad
 
@@ -85,4 +86,4 @@ Leer `proyectos.md`. Recomendar el que mejor encaja con las unidades que ya cubr
 - **Código en el sandbox, no en el chat**, cuando pasa de ~15 líneas. Pedir que lo lea ahí.
 - **No inventar recursos.** Citar libros, papers o docs que existan; ante la duda, sin capítulo.
 - **Las tecnologías son vehículos.** Si la persona pide "aprender Spark/Kafka/Snowflake", mapearlo a las unidades cuya disciplina materializa (está en `Vehículos tecnológicos` de cada unidad) y proponer ese recorrido.
-- **Cerrar siempre** con el progreso actualizado y una línea de próximo paso.
+- **Cerrar** cada diagnóstico, evaluación o sesión con el progreso actualizado y una línea de próximo paso. Las consultas (catálogo, de qué trata una unidad) no tocan el progreso.

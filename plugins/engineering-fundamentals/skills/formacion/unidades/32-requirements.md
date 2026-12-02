@@ -52,7 +52,7 @@ Puede convertir una necesidad de negocio ambigua en una especificación técnica
 
 ## Ejercicios
 
-### E1 — Reasoning: el pedido ambiguo [sin IA]
+### E1 — Reasoning: pedido de clientes perdidos [sin IA]
 
 Pedido textual de un gerente: "Necesitamos saber cuántos clientes perdimos el mes pasado, para mañana".
 
@@ -77,7 +77,9 @@ Orden: hay que resolver sí o sí la definición de "perdido" (2) y la decisión
 - **L3:** encuentra al menos 6, incluidos 1, 2 y 8, y explica el impacto de cada uno.
 - **L4:** además prioriza qué preguntar y qué asumir, y propone entregar con supuestos explícitos en vez de bloquear.
 
-### E2 — Diagnosis: la spec contradictoria
+**Repregunta:** si el gerente aclara "es para decidir a quién llamar esta semana con una oferta de retención", ¿qué ambigüedades cambian de prioridad y qué cambia en el entregable? → **Esperado:** el entregable deja de ser un número y pasa a ser una lista accionable de clientes. "Perdido" tiene que definirse como algo todavía recuperable (inactividad reciente o señales de riesgo, no bajas ya cerradas); neto/bruto y tasa dejan de importar; aparecen preguntas nuevas: permiso para contactar, datos de contacto (PII) y a quién se le entrega la lista. Quien solo repite la lista original sin reordenarla no entendió que la decisión ordena las ambigüedades.
+
+### E2 — Diagnosis: ticket del tablero de usuarios activos
 
 Ticket recibido:
 
@@ -108,6 +110,8 @@ Reescritura esperada (forma, no texto exacto): problema y decisión; dos entrega
 - **L3:** encuentra al menos 7, incluidas las dos contradicciones y el problema de PII, y produce criterios de aceptación verificables.
 - **L4:** además separa los dos productos y propone qué resolver antes de empezar (definición, PII) y qué después (desagregaciones).
 
+**Repregunta:** si el ticket dijera "se actualiza cada 5 minutos" en vez de "una vez por día a la madrugada", ¿desaparece el problema de frescura? → **Esperado:** desaparece la contradicción textual, no el problema. Sigue sin saberse qué decisión necesita 5 minutos ("seguir el crecimiento" es una tendencia: diario alcanza), cuesta bastante más (otra fuente o refresco continuo, no el warehouse diario) y choca con "la misma definición que Finanzas", que normalmente se calcula sobre días cerrados. El requisito de frescura sale de la decisión, no de que el texto sea coherente.
+
 ### E3 — Implementation: de "confiable" a verificable
 
 Contexto: un pipeline diario carga las transacciones del día anterior a una tabla que Finanzas usa todos los días hábiles a las 9:00 para conciliar con el banco. El pedido es "el pipeline tiene que ser confiable". Hoy falla en silencio una o dos veces por mes y Finanzas se entera cuando los números no le cierran.
@@ -132,7 +136,7 @@ Ambigüedades típicas que aparecen al delegar y que la spec debería haber resu
 - **L3:** cubre 1-4 con umbrales y quién se entera.
 - **L4:** además define recuperación, separa la métrica de éxito de los criterios de aceptación y usa las ambigüedades del agente para corregir la spec.
 
-### E4 — Defense: la métrica duplicada
+### E4 — Defense: la conversión de Marketing
 
 Un pedido urgente de Marketing: una métrica de "conversión" para una campaña que sale la semana próxima. Ya existe una métrica de conversión oficial (de Producto), pero Marketing quiere contar como convertido a quien completa el registro, mientras que la oficial cuenta a quien hace su primera operación. Defender cómo respondés: qué proponés, qué costo tiene duplicar y cómo lo comunicás.
 

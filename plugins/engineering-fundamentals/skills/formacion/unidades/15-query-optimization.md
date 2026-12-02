@@ -55,7 +55,7 @@ Puede interpretar un execution plan, explicar por qué una consulta es costosa y
 
 ## Ejercicios
 
-Los ejercicios usan DuckDB (`uv run --with duckdb python`). Datos comunes para E1, E2 y E4:
+Los ejercicios usan DuckDB (`uv run -p 3.12 --with duckdb==2.0.1 python`). Datos comunes para E1, E2 y E4:
 
 ```sql
 create table users as
@@ -98,7 +98,9 @@ Hash Join  (Join Type: INNER, user_id = user_id)
 - (d) `users`, el lado más chico, es el lado derecho del plan y es el que se construye como hash. `orders` se recorre como probe.
 - **L3:** acierta (a), (b) y (c) y sabe explicar (a). Si la intención era "todas las órdenes, con el país si es AR", la condición va en el `ON`.
 
-### E2 — Diagnosis: la poda que no poda [sin IA]
+**Repregunta:** se mueve `u.country = 'AR'` del `WHERE` al `ON`. ¿Qué join ejecuta, dónde se aplica el filtro y cuántas filas devuelve? → **Esperado:** sigue siendo **LEFT**; el filtro igual baja al scan de `users` (restringe qué usuarios pueden matchear, no qué órdenes salen). Devuelve las 2.000.000 de órdenes, 200.000 con `country = 'AR'` y el resto con `NULL` (verificado con DuckDB 2.0.1).
+
+### E2 — Diagnosis: filtros por fecha sobre dos copias de una tabla [sin IA]
 
 Se crean dos copias de `orders`: `orders_random` (como arriba) y `orders_sorted` (`create table orders_sorted as select * from orders_random order by order_date`). Para cada una se corre `explain analyze select sum(amount) from <tabla> where <filtro>` y se mira la línea `Row Groups Scanned` del scan:
 
@@ -118,6 +120,8 @@ Se crean dos copias de `orders`: `orders_random` (como arriba) y `orders_sorted`
 - `orders_sorted`: cada grupo cubre un rango acotado de fechas. El rango directo poda. `year`/`month` y `+ interval` también, porque DuckDB sabe propagar estadísticas a través de esas funciones (son monótonas sobre la fecha). `strftime` devuelve un string y el motor no deriva un rango desde las estadísticas de la fecha, así que no puede descartar grupos.
 - Regla general: escribir el filtro como rango sobre la columna sin transformar es lo portable. Si una función bloquea o no la poda depende del motor y de la versión, así que hay que **verificarlo en el plan o profile**, no suponerlo. El equivalente en Snowflake es comparar *partitions scanned* vs. *partitions total* en el query profile.
 - **L3:** explica la causa de ambas columnas (orden físico y función). **L4:** generaliza a clustering o sort keys en otros motores y explica por qué `year()` poda acá aunque "la regla" diga que las funciones impiden la poda.
+
+**Repregunta:** sobre `orders_sorted` se insertan 300.000 correcciones con fechas al azar de todo 2024. ¿Qué pasa con `order_date < date '2024-01-15'`, que antes escaneaba 1 / 17? → **Esperado:** los row groups nuevos tienen min y max de todo el año, así que no se pueden podar con ningún filtro de fecha: pasa a **4 / 20** (verificado con DuckDB 2.0.1). La tabla sigue "ordenada" en su mayor parte, pero la poda se degrada con cada carga desordenada; reordenar la tabla la devuelve a 1 / 19. En Snowflake es lo que mide la profundidad de clustering y lo que corrige el reclustering.
 
 ### E3 — Implementation: algoritmos de join
 

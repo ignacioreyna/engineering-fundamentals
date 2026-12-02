@@ -70,7 +70,9 @@ Un detector marca el 99% de las transacciones fraudulentas y da falso positivo e
 - **L3:** calcula bien y explica el rol de la tasa base (la estimación intuitiva suele rondar el 90-99%; que haya fallado la intuición no resta, siempre que explique por qué).
 - **L4:** saca consecuencias: la precisión de un detector no es una propiedad fija, depende de la prevalencia (una precisión medida en un período no se traslada a otro); propone ajustar el umbral, una segunda etapa de revisión o medir el costo de cada tipo de error.
 
-### E2 — Diagnosis: la versión que "convierte mejor"
+**Repregunta:** con prevalencia del 1%, si el detector baja los falsos positivos al 0,1% (sin cambiar la sensibilidad), ¿qué proporción de alertas es fraude? → **Esperado:** 0,99·0,01 / (0,99·0,01 + 0,001·0,99) ≈ 90,9%. Lo que hundía la precisión era la tasa de falsos positivos relativa a la prevalencia: con falsos positivos 10 veces más raros que el fraude, la mayoría de las alertas pasa a ser real.
+
+### E2 — Diagnosis: conversión por versión de la app
 
 Conversión por versión de la app, separada por tipo de usuario. La versión se eligió por fecha de instalación, no al azar.
 
@@ -89,9 +91,11 @@ Alguien concluye: "B convierte mejor, migremos todos a B". **¿Qué pasa?**
 - **L3:** identifica Simpson y explica el mecanismo con los números.
 - **L4:** además señala que la asignación no fue aleatoria: aun dentro de cada segmento puede haber confusores (quien instaló en cierta fecha difiere en otras cosas). Propone un experimento aleatorizado, o al menos un análisis estratificado declarando sus límites.
 
+**Repregunta:** si las dos versiones tuvieran la misma mezcla (por ejemplo 50% nuevos y 50% recurrentes) con las mismas tasas por segmento, ¿qué muestra el total? → **Esperado:** A gana también en el total (≈83,1% vs. ≈77,7%). La paradoja necesita que la composición difiera entre grupos; con la misma mezcla, el total respeta el orden de los segmentos.
+
 ### E3 — Implementation: ¿es significativo?
 
-Un A/B test con 10.000 usuarios por brazo: control 500 conversiones, variante 560. En el sandbox (`uv run --with numpy,scipy python`):
+Un A/B test con 10.000 usuarios por brazo: control 500 conversiones, variante 560. En el sandbox (`uv run -p 3.12 --with numpy==2.5.5 --with scipy==1.18.1 python`):
 
 1. Calcular la diferencia de tasas, un test z de dos proporciones (dos colas) y un intervalo de confianza del 95% para la diferencia.
 2. Simular con Monte Carlo: si las dos versiones tuvieran la misma tasa real (5,3%), ¿con qué frecuencia aparece una diferencia absoluta de 60 conversiones o más?
@@ -102,7 +106,7 @@ Un A/B test con 10.000 usuarios por brazo: control 500 conversiones, variante 56
 - Diferencia: 5,6% − 5,0% = 0,6 puntos.
 - Test z con proporción combinada: z ≈ 1,89, p ≈ 0,058. No significativo al 5%.
 - IC 95% (error estándar sin combinar): aproximadamente [−0,02; +1,22] puntos. Incluye el 0.
-- Monte Carlo (200.000 simulaciones, `default_rng(42)`): ≈ 0,061 de las veces aparece |diferencia| ≥ 60. Coincide con el p-value, como debe.
+- Monte Carlo (200.000 simulaciones, `default_rng(42)`, numpy 2.5.5): ≈ 0,061 de las veces aparece |diferencia| ≥ 60. Coincide con el p-value, como debe.
 - Potencia para detectar +0,6 puntos con 10.000 por brazo: ≈ 47%. Para 80% de potencia harían falta ≈ 21.900 usuarios por brazo.
 - **L3:** números correctos e interpretación correcta: "no significativo" no es "no hay efecto"; el intervalo es compatible tanto con cero como con un efecto de más de 1 punto.
 - **L4:** señala que el test estaba subdimensionado para el efecto que se buscaba, y que la decisión debería haberse tomado antes (tamaño de muestra y efecto mínimo relevante definidos de antemano, sin mirar resultados a mitad de camino).

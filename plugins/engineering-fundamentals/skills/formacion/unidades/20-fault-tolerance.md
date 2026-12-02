@@ -55,7 +55,7 @@ Puede diseñar un sistema que se recupere de fallos previsibles sin comprometer 
 
 ## Ejercicios
 
-### E1 — Diagnosis: reintentos que cobran de más
+### E1 — Diagnosis: cliente de pagos con reintentos
 
 En el sandbox, `retry.py`:
 
@@ -108,7 +108,9 @@ print("ordenes reportadas como fallidas:", failed)
 - Fix: idempotency key (acá alcanza `order_id`) que el servidor usa para deduplicar: si ya cobró esa key, devuelve el resultado anterior sin volver a cobrar. Tiene que ser el servidor: el cliente no puede saber si el cobro se aplicó.
 - **L3:** predice que hay más cobros que órdenes y explica por qué, sin ejecutar. **L4:** además nota que las órdenes reportadas como fallidas son las más cobradas, y discute dónde vive la tabla de deduplicación y cuánto tiempo se retienen las keys.
 
-### E2 — Reasoning: tormenta de reintentos [sin IA]
+**Repregunta:** si el timeout ocurriera *antes* de que el servicio registre el cobro (la request se pierde de ida), ¿cuántos cobros habría y alcanza con que el cliente reintente? → **Esperado:** con `seed(7)`, `cobros: 988` y 12 fallidas, un cobro por orden como máximo (verificado). Pero el cliente ve el mismo `TimeoutError` en ambos casos y no puede saber cuál ocurrió, así que la idempotency key del lado del servidor sigue siendo necesaria.
+
+### E2 — Reasoning: reintentos en una cadena de servicios [sin IA]
 
 Arquitectura: `API → servicio A → servicio B → base de datos`. La API, A y B reintentan cada una hasta 3 veces (4 intentos en total) cuando su dependencia falla, con backoff exponencial sin jitter (esperas de 1 s, 2 s y 4 s). La base se cae. Entran 50 requests por segundo de usuarios.
 
@@ -119,11 +121,15 @@ Arquitectura: `API → servicio A → servicio B → base de datos`. La API, A y
 
 #### Clave
 
+Supuestos: tres capas que reintentan (API, A y B), 4 intentos por capa (el original más 3 reintentos), y cada intento de una capa dispara la cadena completa hacia abajo. La unidad 11 (E4) usa 3 intentos por capa en total, por eso allí da 3³ = 27.
+
 1. 4 × 4 × 4 = **64** intentos a la base por request de usuario.
 2. 50 × 64 = **3200 intentos/s**: la caída se vuelve una carga 64 veces mayor justo cuando la base intenta recuperarse.
 3. Sin jitter, los 1000 reintentan juntos en t = 1 s, t = 3 s y t = 7 s (esperas acumuladas): picos de 1000 requests simultáneos. Con full jitter (espera uniforme entre 0 y el tope del backoff), el primer reintento se reparte en el intervalo [0, 1 s], y así con los siguientes: misma cantidad de intentos, sin picos sincronizados.
 4. Reintentar en una sola capa (típicamente la más cercana a la dependencia) y que las demás fallen rápido; retry budget (por ejemplo, reintentos ≤ 10% de los requests); circuit breaker para dejar de llamar a una base caída; propagar el deadline del usuario para no reintentar trabajo que ya nadie espera.
 - **L3:** calcula 64 y 3200 y explica los picos. **L4:** propone al menos dos mecanismos del punto 4 y explica el trade-off (un solo nivel de reintento reduce resiliencia ante fallos transitorios en capas intermedias).
+
+**Repregunta:** se agrega una cuarta capa entre B y la base, con la misma política. ¿Cuántos intentos por request y por segundo? → **Esperado:** 4⁴ = 256 por request y 50 × 256 = 12.800/s. La amplificación es exponencial en la cantidad de capas que reintentan, no lineal: por eso la solución es reintentar en una sola capa, no bajar un poco los reintentos de cada una.
 
 ### E3 — Implementation: job con checkpoint
 

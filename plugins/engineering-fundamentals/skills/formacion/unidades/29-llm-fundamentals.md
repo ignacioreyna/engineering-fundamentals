@@ -53,7 +53,7 @@ Puede explicar qué tipo de problemas puede resolver confiablemente un LLM y cu�
 
 ## Ejercicios
 
-### E1 — Reasoning: ¿dónde va a fallar? [sin IA]
+### E1 — Reasoning: cuatro tareas sin herramientas [sin IA]
 
 Antes de probar nada, predecir y justificar cuáles de estas tareas son confiables para un LLM **sin herramientas** (sin ejecutar código ni buscar en la web):
 
@@ -66,7 +66,7 @@ Después probarlo con el modelo que uses y explicar los resultados.
 
 #### Clave
 
-- (a) Frágil. El modelo no ve letras sino tokens: con el tokenizer `o200k_base` (tiktoken), "strawberry" son 3 tokens: `st`, `raw`, `berry`. Contar letras requiere información que la representación no expone directamente.
+- (a) Frágil. El modelo no ve letras sino tokens: con el tokenizer `o200k_base` (tiktoken 0.14.0), "strawberry" son 3 tokens: `st`, `raw`, `berry`. Contar letras requiere información que la representación no expone directamente.
 - (b) Frágil. Generar dígitos de a tokens no es ejecutar el algoritmo de multiplicación; con `o200k_base`, "12345678" se parte en `123`, `456`, `78`. Puede acertar los primeros y últimos dígitos y errar los del medio.
 - (c) Suele andar bien: es interpretar y explicar un patrón muy frecuente en los datos de entrenamiento. Igual conviene verificar con casos de prueba.
 - (d) Muy frágil: tiende a producir una URL con el formato correcto y un número de issue inventado. Es una alucinación típica: la forma es plausible y el contenido, no verificable para el modelo.
@@ -74,7 +74,9 @@ Después probarlo con el modelo que uses y explicar los resultados.
 - **L3:** clasifica bien las cuatro y conecta cada una con su mecanismo (tokenización, generación token a token, recuperación de hechos puntuales).
 - **L4:** propone qué mecanismo resuelve cada caso: herramienta de ejecución de código para (a) y (b), tests para (c), búsqueda o acceso a la API de GitHub para (d).
 
-### E2 — Diagnosis: el presupuesto de contexto en palabras
+**Repregunta:** si el modelo tiene una herramienta de ejecución de código (pero no acceso a la web), ¿cuáles cambian de categoría y cuál no? → **Esperado:** (a) y (b) pasan a ser confiables si efectivamente usa la herramienta (y conviene verificar que la usó); (c) queda igual; (d) no se resuelve: ejecutar código no da acceso al dato, hace falta búsqueda o la API. Cada falla se arregla con el mecanismo que le falta, no con una herramienta cualquiera.
+
+### E2 — Diagnosis: función que arma el contexto
 
 Esta función arma el contexto para un LLM con un presupuesto de 8.000 tokens:
 
@@ -96,16 +98,18 @@ def fit_context(docs, budget=MAX_TOKENS):
 Los documentos son 5 logs con 100 líneas de eventos JSON cada uno, como `{"user_id": 48213, "event": "payment_completed", "amount": 1250.75, "currency": "ARS"}`, seguidos de 5 notas en español de 50 oraciones cada una, como "El pipeline falló porque la tabla de origen se recreó y el modelo incremental perdió su estado."
 
 1. ¿Qué supuesto está mal y cuándo es peor?
-2. En el sandbox (`uv run --with tiktoken python`), contar los tokens reales de lo que la función selecciona, usando `o200k_base`.
+2. En el sandbox (`uv run -p 3.12 --with tiktoken==0.14.0 python`), contar los tokens reales de lo que la función selecciona, usando `o200k_base`.
 3. ¿Cómo lo arreglarías?
 
 #### Clave
 
 - El supuesto "1 palabra ≈ 1 token" depende mucho del tipo de texto. En prosa en inglés se cumple bastante; en español un poco menos; en código y JSON se rompe (llaves, comillas, números y separadores son tokens).
-- Con `o200k_base`: cada log JSON tiene 800 palabras y 3.000 tokens; cada nota en español, 850 palabras y 1.000 tokens. La función selecciona 9 documentos con 7.400 "palabras" que en realidad son 19.000 tokens: más del doble del presupuesto.
+- Con `o200k_base` (tiktoken 0.14.0): cada log JSON tiene 800 palabras y 3.000 tokens; cada nota en español, 850 palabras y 1.000 tokens. La función selecciona 9 documentos con 7.400 "palabras" que en realidad son 19.000 tokens: más del doble del presupuesto.
 - Arreglo: contar con el tokenizer del modelo que se va a usar. `o200k_base` es un tokenizer abierto de referencia, no el de cualquier modelo; para Claude, usar el endpoint de conteo de tokens del proveedor o medir con respuestas reales. Dejar margen para el prompt del sistema y para la respuesta, y no truncar documentos a la mitad sin avisar.
 - **L3:** identifica el supuesto, mide los tokens reales y propone contar con el tokenizer correcto.
 - **L4:** agrega criterio de selección: priorizar por relevancia en lugar de "los primeros que entran", resumir o filtrar los logs antes de meterlos (100 eventos casi iguales aportan poco), y medir si más contexto mejora la respuesta o la empeora.
+
+**Repregunta:** si todos los documentos fueran prosa en inglés, ¿el bug deja de importar? → **Esperado:** se achica pero no desaparece: en prosa en inglés `o200k_base` da ≈ 1,1 tokens por palabra (medido: 867 palabras, 986 tokens), así que 8.000 "palabras" son ≈ 9.100 tokens, un ~14% por encima del presupuesto. El supuesto sigue mal; el error depende del tipo de texto y del tokenizer.
 
 ### E3 — Implementation: tokens por tipo de texto
 

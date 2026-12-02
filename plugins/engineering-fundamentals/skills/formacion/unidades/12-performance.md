@@ -55,7 +55,7 @@ Puede identificar por qué un programa es lento, formular hipótesis, medirlas y
 
 ## Ejercicios
 
-### E1 — Diagnosis: la búsqueda cuadrática [sin IA]
+### E1 — Diagnosis: `find_new_users` [sin IA]
 
 Escribir en el sandbox y pedir que explique por qué escala mal, **antes** de correrlo:
 
@@ -78,7 +78,9 @@ Datos: `today` y `known` son listas de 10.000, 20.000 y 40.000 ids. **Preguntas:
 - Si `known` viene de la base: no traer la tabla a memoria, resolverlo con un anti-join en SQL (`not exists` o `left join ... where k.id is null`).
 - **L3:** identifica el O(n²) sin correrlo, lo confirma con la proporción de tiempos y aplica el `set`. **L4:** propone el anti-join, considera la memoria del `set` y cuándo conviene ordenar y hacer merge.
 
-### E2 — Reasoning: percentiles de una distribución bimodal
+**Repregunta:** si `known` tuviera siempre 100 ids y `today` creciera a 1 millón, ¿sigue siendo cuadrático? → **Esperado:** no: es O(n·m) con m constante, o sea lineal en n. Medido (Python 3.12): 0,13 s, 0,26 s y 0,54 s para 250k, 500k y 1M; con `set`, ~25 veces menos y también lineal. La complejidad depende de qué crece, no de la forma del código.
+
+### E2 — Reasoning: percentiles de una muestra de latencias
 
 Una muestra de 1.000 latencias: 980 valores equiespaciados entre 20 y 40 ms y 20 valores equiespaciados entre 2.000 y 3.000 ms (en numpy: `np.concatenate([np.linspace(20, 40, 980), np.linspace(2000, 3000, 20)])`).
 
@@ -91,6 +93,8 @@ Una muestra de 1.000 latencias: 980 valores equiespaciados entre 20 y 40 ms y 20
 - El 2% de los requests tarda 2-3 s. Eso es lo que sufre el usuario y lo que el promedio esconde.
 - Reportar p50 y p99 (o la fracción de requests por encima de un umbral, por ejemplo "2% tarda más de 1 s"), no el promedio.
 - **L3:** estima bien el orden de magnitud de cada percentil antes de calcular y explica por qué el promedio engaña. **L4:** lee la bimodalidad como dos poblaciones (cache miss, camino frío, un endpoint distinto) y propone investigar la causa en vez de resumir; sabe que los percentiles no se pueden promediar entre hosts o ventanas.
+
+**Repregunta:** si las lentas fueran 5 en vez de 20 (995 rápidas entre 20 y 40 ms), ¿cuánto da el p99? → **Esperado:** ~39,9 ms (calculado con numpy 2.5.5): el 1% son 10 valores y solo 5 son lentos, así que el p99 cae en la población rápida y esconde la cola. Hace falta p99,9 (~2.750 ms), el máximo o la fracción por encima de un umbral.
 
 ### E3 — Implementation: optimizar con método
 

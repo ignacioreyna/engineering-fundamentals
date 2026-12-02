@@ -75,7 +75,7 @@ for f in (by_rows, by_cols):
 print("stride bytes:", a.strides)
 ```
 
-Antes de correrlo: ¿cuál de las dos funciones es más rápida y por cuánto, aproximadamente? ¿Por qué? Después medir en el sandbox (`uv run --with numpy python rowcol.py`).
+Antes de correrlo: ¿cuál de las dos funciones es más rápida y por cuánto, aproximadamente? ¿Por qué? Después medir en el sandbox (`uv run -p 3.12 --with numpy==2.5.5 python rowcol.py`).
 
 #### Clave
 
@@ -84,7 +84,9 @@ Antes de correrlo: ¿cuál de las dos funciones es más rápida y por cuánto, a
 - **L3:** predice el ganador y lo explica por el layout en memoria y las líneas de caché, no por "el orden del loop".
 - **L4:** conecta el principio con otras escalas: almacenamiento columnar vs. por filas, o por qué con una matriz en orden Fortran (`order="F"`, column-major) el resultado se invierte.
 
-### E2 — Diagnosis: el ETL que muere por memoria
+**Repregunta:** ¿y con una matriz de 500×500 en vez de 5000×5000? → **Esperado:** la diferencia casi desaparece (medido con numpy 2.5.5: 0,30 ms contra 0,33 ms, ~1,1x; con 5000×5000, ~8x). Son 2 MB: la matriz entera entra en caché y el costo de las 500 llamadas a `.sum()` domina. El layout importa cuando los datos no entran en caché.
+
+### E2 — Diagnosis: ETL de SQLite a Parquet
 
 Un ETL lee una tabla de SQLite y la escribe a Parquet:
 
@@ -141,6 +143,8 @@ print("peak RSS MB:", round(rss / (1024 * 1024 if sys.platform == "darwin" else 
 Medido: pico de ~140 MB con el mismo resultado (2M filas), y el pico ya no crece con el tamaño de la tabla.
 - **L3:** explica el crecimiento de memoria y el exit 137, y propone procesar por lotes.
 - **L4:** dimensiona el tamaño del lote (memoria vs. cantidad de row groups y overhead) y cuestiona si la transformación debería hacerse en Python o en el motor (SQL que haga la cuenta y un export nativo a Parquet).
+
+**Repregunta:** con el fix por lotes, si la tabla pasa de 2 a 6 millones de filas, ¿cómo cambia el pico de memoria? ¿Y si el lote pasa de 50.000 a 500.000? → **Esperado:** con más filas no cambia (medido con pyarrow 26.0.1: 142 MB con 2M y 140 MB con 6M); con lotes 10 veces más grandes sube a ~790 MB. El pico depende del tamaño del lote, no del de la tabla.
 
 ### E3 — Implementation: medir syscalls
 

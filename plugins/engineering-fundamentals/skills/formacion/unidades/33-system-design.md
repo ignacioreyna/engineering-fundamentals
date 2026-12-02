@@ -35,7 +35,7 @@ Puede proponer distintas arquitecturas para un problema y justificar una elecci�
 | L0 | Elige arquitectura por familiaridad o por moda ("microservicios porque escala"). |
 | L1 | Explica monolito, monolito modular, microservicios, arquitectura hexagonal y bounded context. |
 | L2 | Propone una arquitectura razonable pero no compara alternativas ni explicita qué atributos de calidad prioriza. |
-| L3 | Propone al menos dos alternativas, las compara contra atributos de calidad concretos (escala, consistencia, operabilidad, tamaño del equipo) y documenta la elección en un ADR con consecuencias. |
+| L3 | Propone al menos dos alternativas, las compara contra atributos de calidad concretos (escala, consistencia, operabilidad, tamaño del equipo) y justifica la elección con sus consecuencias, incluidas las negativas (lo que iría en un ADR). |
 | L4 | Diseña para la evolución: identifica qué decisiones son reversibles, cuándo conviene comprar vs. construir, y cómo migrar de forma incremental sin big bang. |
 
 ## Preguntas de diagnóstico
@@ -84,7 +84,9 @@ Puntos que una buena respuesta tiene que cubrir:
 - **L3:** cubre 1-4.
 - **L4:** además usa el lenguaje para justificar fronteras (5) y separa fronteras lógicas de unidades de deploy (6).
 
-### E2 — Diagnosis: la arquitectura acoplada [sin IA]
+**Repregunta:** si cada promoción tuviera un presupuesto con tope estricto (no se puede gastar ni un peso de más) y cada pago con promoción tuviera que reservar presupuesto, ¿cambia la comunicación entre pagos y Promociones? → **Esperado:** sí: la reserva pasa al camino crítico del pago y necesita consistencia fuerte sobre el presupuesto, así que es síncrona (o una reserva previa), idempotente y con liberación si el pago falla (compensación). Si Promociones está caído, el pago sigue sin promoción en vez de fallar. El reintegro en sí sigue siendo un movimiento del ledger, asíncrono respecto de la reserva.
+
+### E2 — Diagnosis: arquitectura de la billetera en seis servicios [sin IA]
 
 Descripción de una arquitectura existente:
 
@@ -109,6 +111,8 @@ Camino incremental esperado: primero lo que pierde plata (2-4): mover débito y 
 
 - **L3:** encuentra al menos 6, incluidos 2, 4 y 5, y ordena la mejora empezando por la integridad del dinero.
 - **L4:** además propone consolidar en vez de "arreglar los microservicios" y justifica el orden por riesgo.
+
+**Repregunta:** si Transferencias hiciera una sola llamada `POST /transfer` a Cuentas, que debita y acredita dentro de una transacción de Postgres, ¿qué problemas de la lista siguen? → **Esperado:** se resuelve la atomicidad (2), pero no la idempotencia (3): si la respuesta se pierde por un timeout, el cliente reintenta y la transferencia se ejecuta dos veces; hace falta una clave de idempotencia persistida en la misma transacción. Siguen también la notificación en el camino crítico (4) y todo el resto (5-8). Quien cree que "una transacción" resuelve los reintentos confunde atomicidad con idempotencia.
 
 ### E3 — Implementation: un ADR con alternativas reales
 

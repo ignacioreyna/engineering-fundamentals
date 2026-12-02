@@ -76,7 +76,9 @@ Pedir:
 
 - **L3:** llega a 240 y 720 explicitando el supuesto del auto-suspend, y entiende por qué el costo sigue el tiempo encendido y no la cantidad de queries. **L4:** encuentra el techo de 1440, ve el efecto de consolidar en el mismo warehouse (y su riesgo de contención), y pregunta si el negocio necesita esa frescura antes de optimizar.
 
-### E2 — Diagnosis: la factura que subió
+**Repregunta:** con refresh cada 15 minutos, el auto-suspend pasa de 60 s a 10 minutos. ¿Cuánto cuesta por mes? → **Esperado:** cada refresh factura 90 + 600 = 690 s → 0,767 USD; × 48 × 30 = **1104 USD** (4,6 veces más), aunque las queries no cambiaron. El costo lo domina el tiempo ocioso facturado; con refresh cada 5 minutos ya no se apaga nunca y llega al techo de 1440.
+
+### E2 — Diagnosis: costos de warehouses por equipo
 
 Generar el CSV en el sandbox con este script (datos sintéticos, determinísticos):
 
@@ -107,7 +109,7 @@ Contexto para la persona (sin mostrarle el script): "la factura de octubre subi�
 
 #### Clave
 
-Números verificados corriendo el script con DuckDB:
+Números verificados corriendo el script con Python 3.12 y DuckDB 2.0.1:
 
 - Septiembre: **1900 USD**. Octubre (30 días, 1 al 30): **2551 USD**. Suba: **651 USD, +34,3%**.
 - `ingesta_eventos` sube 351 USD (**54% de la suba**), pero las filas procesadas suben **31,3%** y su costo por millón de filas es **0,08 USD en ambos meses**. Es crecimiento de demanda, no ineficiencia.
@@ -115,6 +117,8 @@ Números verificados corriendo el script con DuckDB:
 - `dashboards_bi` y `mantenimiento` no cambian.
 - **Recomendación esperable:** no achicar todo. Para `modelo_ventas`, preguntar por qué se movió (¿necesitaba terminar antes por un SLA?) y, si no hay razón, volver a `WH_S` o probar `WH_M`. Para la ingesta, el costo sigue al volumen: la conversación es sobre el valor de ese volumen, no sobre eficiencia.
 - **L3:** normaliza por volumen antes de concluir, separa crecimiento de ineficiencia y encuentra el cambio de warehouse con fecha. **L4:** cuantifica la parte de cada causa, cuestiona la propuesta de finanzas con evidencia y pregunta por el trade-off tiempo vs. costo de `modelo_ventas` en vez de asumir que fue un error.
+
+**Repregunta:** si `modelo_ventas` vuelve a `WH_S` en octubre, ¿cuánto queda la suba y qué la explica? → **Esperado:** 2551 − 300 = 2251 USD, **+18,5%** sobre 1900 (verificado). Lo que queda es la ingesta, que creció con el volumen a costo unitario constante: no hay más eficiencia para ganar ahí sin bajar demanda.
 
 ### E3 — Implementation: costo unitario
 

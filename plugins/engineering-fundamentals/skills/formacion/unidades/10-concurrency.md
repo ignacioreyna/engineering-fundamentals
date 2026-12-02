@@ -55,7 +55,7 @@ Puede identificar problemas de concurrencia y diseñar mecanismos de sincronizac
 
 ## Ejercicios
 
-### E1 — Diagnosis: el retiro doble [sin IA]
+### E1 — Diagnosis: retiros concurrentes sobre una cuenta [sin IA]
 
 Escribir en el sandbox y pedir que prediga la salida **antes** de correrlo:
 
@@ -94,9 +94,10 @@ def withdraw(amount):
             balance -= amount
 ```
 
-- **Repregunta de profundidad:** "¿y si saco el `sleep`, el bug desaparece?". Con dos threads y un solo retiro, en CPython con GIL no se reprodujo en 20.000 corridas: el primer thread termina antes de que arranque el segundo. Pero la race sigue ahí: con 4 threads que arrancan juntos (barrera) y 50.000 retiros cada uno, apareció inconsistencia en 1 de 20 corridas con CPython 3.9, en ninguna con 3.12 y en 20 de 20 con Python 3.13 free-threaded. Que no se reproduzca no prueba que sea correcto.
 - **L3:** explica el interleaving y pone el lock alrededor del chequeo y la escritura (no solo de la resta).
 - **L4:** responde la repregunta sin apoyarse en el GIL, y menciona cómo se resuelve el mismo problema en otro contexto: en una base, `UPDATE cuentas SET balance = balance - 80 WHERE id = 1 AND balance >= 80` hace atómico el check-then-act.
+
+**Repregunta:** ¿y si saco el `sleep`, el bug desaparece? → **Esperado:** no; la race sigue, solo se achica la ventana. Con dos threads y un retiro, en CPython con GIL no se reprodujo en 20.000 corridas (el primer thread termina antes de que arranque el segundo); con 4 threads sincronizados por una barrera y 50.000 retiros cada uno, apareció en 20 de 20 corridas con Python 3.13 free-threaded. Que no se reproduzca no prueba que sea correcto.
 
 ### E2 — Reasoning: dos locks
 
@@ -147,6 +148,8 @@ Antes de correrlo (solo con `transfer`): ¿qué pasa? ¿En qué interleaving? Pr
 - **Alternativa:** `lock.acquire(timeout=...)` y reintentar con backoff. Evita el cuelgue, pero puede caer en livelock y es más difícil de razonar.
 - **L3:** identifica el deadlock y el interleaving, y propone el orden global.
 - **L4:** explica que un lock global también funciona pero serializa todas las transferencias, incluidas las que no comparten cuentas, y cómo se detecta un deadlock en producción (thread dump, `py-spy dump`).
+
+**Repregunta:** con `transfer` sin cambios, ¿qué pasa si los dos threads transfieren siempre de `a` a `b` (el mismo sentido)? → **Esperado:** no hay deadlock: los dos toman los locks en el mismo orden (`a` y después `b`), así que no hay espera circular. Termina con a=800 y b=1200 (verificado, 5 de 5 corridas). El deadlock no lo causan los dos locks sino el orden opuesto.
 
 ### E3 — Implementation: productor/consumidor con backpressure
 

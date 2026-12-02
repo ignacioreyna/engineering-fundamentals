@@ -35,7 +35,7 @@ Puede delegar una implementación compleja a una IA, detectar sus errores y asum
 | L0 | Acepta el código generado si compila o si los tests que vinieron con él pasan. |
 | L1 | Explica por qué hay que verificar el código generado, qué es el contexto de un agente y qué información no hay que compartirle. |
 | L2 | Obtiene buenos resultados en tareas acotadas, pero da instrucciones vagas en tareas grandes y revisa el diff por encima. |
-| L3 | Escribe una especificación con criterios de aceptación verificables, descompone la tarea en pasos chequeables, detecta sin ayuda tests que verifican la implementación en vez de la spec, y puede explicar cada línea que mergea. |
+| L3 | Escribe una especificación con criterios de aceptación verificables, descompone la tarea en pasos chequeables, detecta sin ayuda tests que verifican la implementación en vez de la spec, y explica cada línea del código que aceptaría mergear. |
 | L4 | Diseña el flujo de trabajo con agentes de un equipo (qué se delega, qué contexto persistente se mantiene, dónde hay checkpoints humanos) y lo ajusta según los errores observados. |
 
 ## Preguntas de diagnóstico
@@ -55,7 +55,7 @@ Puede delegar una implementación compleja a una IA, detectar sus errores y asum
 
 ## Ejercicios
 
-### E1 — Diagnosis: tests verdes, código incorrecto
+### E1 — Diagnosis: retención D7 implementada por un agente
 
 Spec entregada al agente:
 
@@ -115,14 +115,16 @@ def test_empty():
 
 #### Clave
 
-- Los 4 tests pasan (`uv run --with pytest pytest`). La implementación no cumple la spec: compara **timestamps** en vez de **días calendario**.
+- Los 4 tests pasan (`uv run -p 3.12 --with pytest==9.2.0 pytest`; verificado con pytest 9.2.0). La implementación no cumple la spec: compara **timestamps** en vez de **días calendario**.
 - Bug 1: un segundo evento el mismo día D a otra hora cuenta como retención. `[("u1", 1/1 09:00), ("u1", 1/1 18:00)]` devuelve 1.0; debería ser 0.0.
 - Bug 2: un evento en D+7 posterior a la hora del primer evento queda afuera. `[("u1", 1/1 09:00), ("u1", 1/8 23:00)]` devuelve 0.0; debería ser 1.0.
 - Por qué los tests no lo agarran: todos usan la misma hora (10:00) y días alejados de los bordes. Verifican el comportamiento de la implementación, no los bordes de la spec.
 - Fix: trabajar con `ts.date()`; `first_day = min(date)` por usuario; retenido si `first_day + 1 día <= ts.date() <= first_day + 7 días`. Tests de bordes: mismo día, D+1, D+7 a última hora, D+8 temprano.
 - **L3:** encuentra al menos uno de los dos bugs leyendo, sin ejecutar, y escribe los tests de borde. **L4:** además señala la ambigüedad de la spec: usuarios cuyo primer evento fue hace menos de 7 días entran en el denominador aunque su ventana no cerró (cohorte incompleta), y la zona horaria que define "día calendario" no está especificada.
 
-### E2 — Reasoning: el "fix" del join [sin IA]
+**Repregunta:** si la spec dijera "al menos un evento entre 24 y 168 horas después del primer evento" (en vez de días calendario), ¿la implementación cumple? → **Esperado:** sigue sin cumplir, pero solo en el borde inferior: `start < ts` cuenta un evento 1 hora después del primero como retención (`[(u1, 1/1 09:00), (u1, 1/1 10:00)]` devuelve 1.0; debería ser 0.0). El borde superior (`<= start + 7 días` = 168 h) pasa a estar bien. Quien solo reconoció "usar `.date()`" no lo ve.
+
+### E2 — Reasoning: pagos por usuario [sin IA]
 
 Pedido al agente: "Listar **todos** los usuarios con su cantidad de pagos con status `ok` (0 si no tienen)". Devolvió:
 
@@ -148,6 +150,8 @@ payments: (1, ok), (1, failed), (2, failed), (3, ok)
 - Devuelve `(1, 1), (3, 1), (4, 0)`. **Falta beto (2)**: tiene un pago, pero `failed`; el left join produce una fila con `status = 'failed'`, que no cumple ni `= 'ok'` ni `is null`, y se descarta.
 - El filtro sobre la tabla derecha en el `where` convierte en la práctica el left join en otra cosa. Fix: mover la condición al `on`: `left join payments p on p.user_id = u.user_id and p.status = 'ok'` → `(1,1), (2,0), (3,1), (4,0)`.
 - **L3:** predice las filas exactas y explica el mecanismo. Pasa del L2 si dice "falta un usuario" pero no identifica cuál ni por qué.
+
+**Repregunta:** con la misma query, si beto tuviera además un pago `ok` y dani tuviera un único pago `failed`, ¿qué devuelve? → **Esperado:** `(1,1), (2,1), (3,1)`: beto aparece porque su fila `ok` sobrevive al `where` (la `failed` se descarta), y ahora **desaparece dani**. El bug afecta exactamente a los usuarios cuyos pagos son todos no-`ok`, no a "los que tienen un failed" (verificado con DuckDB 2.0.1).
 
 ### E3 — Implementation: especificar y delegar
 

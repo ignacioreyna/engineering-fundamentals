@@ -55,7 +55,7 @@ Puede diseñar un procesamiento incremental correcto frente a duplicados, actual
 
 ## Ejercicios
 
-### E1 — Reasoning: el incremental que pierde datos
+### E1 — Reasoning: carga incremental por timestamp de evento
 
 Tabla `events(event_id, user_id, event_ts, loaded_at)`. El modelo incremental corre cada hora:
 
@@ -80,10 +80,12 @@ Secuencia de cargas en `events`:
 - Tras 10:00: {1, 2}. max = 09:40.
 - Tras 11:00: entran 3 (10:20) y 4 (09:55), ambos > 09:40. {1, 2, 3, 4}. max = 10:20.
 - Tras 12:00: el duplicado de 3 tiene event_ts = 10:20, que **no** es > 10:20 → no entra. 5 entra. {1, 2, 3, 4, 5}.
-- Resultado correcto *por casualidad*. Falla de fondo: si el evento 4 hubiera llegado a las 12:00 (después de que max fuera 10:20) se perdía para siempre (late data). Y el dedup depende de que el duplicado tenga exactamente el mismo `event_ts`; si el productor reenvía con un ts distinto, duplica. No es idempotente si la misma corrida se ejecuta dos veces con datos nuevos parcialmente cargados.
+- Resultado correcto *por casualidad*. Falla de fondo: si el evento 4 hubiera llegado a las 12:00 (después de que max fuera 10:20) se perdía para siempre (late data). Y el dedup depende de que el duplicado tenga exactamente el mismo `event_ts`; si el productor reenvía con un ts distinto, duplica. Reejecutar la misma corrida sin datos nuevos no duplica (nada es mayor que el máximo), pero eso tampoco es idempotencia de diseño: si dos ejecuciones se solapan, ambas leen el mismo máximo e insertan las mismas filas (verificado con DuckDB 2.0.1: dos transacciones concurrentes dejan 1 y 2 duplicados).
 - **L3** requiere ver ambos problemas (late data y dedup accidental) sin pistas.
 
-### E2 — Diagnosis: MERGE que duplica [sin IA]
+**Repregunta:** para "no perder nada en el borde" alguien cambia `>` por `>=`. ¿Qué queda después de las 12:00 y qué pasa si se reejecuta? → **Esperado:** cada corrida reinserta las filas cuyo `event_ts` es el máximo: tras las 12:00 quedan 8 filas (el 2 dos veces, el 3 tres veces) y cada reejecución vuelve a insertar el 5 (verificado con DuckDB 2.0.1). Sigue perdiendo eventos tardíos. El dedup tiene que ser por clave (`event_id`), no por comparación de timestamps.
+
+### E2 — Diagnosis: MERGE de usuarios desde CDC [sin IA]
 
 ```sql
 merge into dim_users t
@@ -106,9 +108,11 @@ En `raw_users` (CDC) un mismo `user_id` puede aparecer varias veces en el rango 
 - Segundo problema (L3+): el filtro `updated_at > max(updated_at)` tiene el mismo riesgo de late data que E1. Además, si `raw_users` trae deletes (CDC con op = 'D'), el MERGE no los maneja.
 - **L3:** ve el problema de múltiples filas por clave y propone el dedup. **L4:** además señala el filtro y los deletes.
 
+**Repregunta:** con el `qualify row_number() ... order by updated_at desc` aplicado, llegan dos cambios del mismo usuario con el mismo `updated_at` (misma transacción de origen o timestamp con poca precisión). ¿Qué pasa? → **Esperado:** el empate hace que `row_number` elija una fila arbitraria: el MERGE ya no falla ni duplica, pero el email final puede cambiar entre corridas y no ser el último. Hace falta un desempate determinístico que refleje el orden real del origen (LSN o secuencia del CDC, no otro timestamp).
+
 ### E3 — Implementation: incremental correcto
 
-En el sandbox, con DuckDB (`uv run --with duckdb python`):
+En el sandbox, con DuckDB (`uv run -p 3.12 --with duckdb==2.0.1 python`):
 
 1. Crear `events` con duplicados y eventos tardíos (usar las filas de E1 y agregar el evento 6 con `event_ts` = 09:00 que llega en la corrida de las 13:00).
 2. Implementar una carga incremental que: (a) no pierda eventos tardíos de hasta 6 horas, (b) no duplique aunque el productor reenvíe, (c) sea idempotente (correrla dos veces seguidas no cambia el resultado).

@@ -53,7 +53,7 @@ Puede diseñar una interfaz que permita evolucionar independientemente al provee
 
 ## Ejercicios
 
-### E1 — Reasoning: ¿qué se rompe? [sin IA]
+### E1 — Reasoning: cambios en el contrato de `POST /payments` [sin IA]
 
 Una API expone `POST /payments`, que devuelve el pago creado. Entre v1 y v2 cambió lo siguiente:
 
@@ -80,7 +80,9 @@ Regla general: en requests, agregar algo obligatorio rompe y agregar algo opcion
 - **L3:** clasifica bien 2, 3, 5 y 6, y razona requests y responses por separado.
 - **L4:** detecta los matices de 1 y 4, y propone cómo hacer cada cambio de forma compatible.
 
-### E2 — Diagnosis: el reintento que duplica
+**Repregunta:** si el enum que suma un valor estuviera en el **request** (por ejemplo, `payment_method` acepta además `crypto`), ¿es compatible para los clientes existentes? ¿Y quitar un valor aceptado? → **Esperado:** sumar un valor aceptado en el request es compatible: los clientes viejos nunca lo mandan y el servidor acepta más. Quitarlo rompe a quien lo usaba. La dirección invierte la regla: en requests rompe restringir lo aceptado; en responses rompe ampliar lo que puede llegar.
+
+### E2 — Diagnosis: cliente con reintentos sobre `create_order`
 
 Pedir que prediga cuántas órdenes quedan creadas **antes** de correrlo, que explique por qué y que lo corrija:
 
@@ -124,6 +126,8 @@ print(db.execute("select count(*) from orders").fetchone()[0])
 - **L3:** explica por qué duplica y propone la key con restricción única.
 - **L4:** señala que generar la key dentro del loop de reintentos no arregla nada, y que el servidor tiene que guardar y devolver la respuesta original, no un error, para que el reintento sea transparente.
 
+**Repregunta:** ¿y si la red pierde las 2 primeras *requests* (el servidor nunca las recibe) en vez de las respuestas? → **Esperado:** queda 1 orden (verificado moviendo el `raise` antes del `insert`). El punto es que el cliente ve exactamente el mismo timeout en los dos casos y no puede distinguirlos; por eso la idempotencia se resuelve del lado del servidor y no adivinando en el cliente.
+
 ### E3 — Implementation: endpoint idempotente con contrato
 
 IA permitida. Implementar con FastAPI un `POST /orders` que:
@@ -138,7 +142,7 @@ Escribir los tests que demuestran cada comportamiento.
 
 #### Clave
 
-Implementación de referencia, verificada con `uv run --with fastapi --with httpx --with pytest pytest` (4 tests pasan):
+Implementación de referencia, verificada con `uv run -p 3.12 --with fastapi==0.165.0 --with httpx==0.29.0 --with pytest==9.2.0 pytest` (4 tests pasan):
 
 ```python
 import hashlib, json

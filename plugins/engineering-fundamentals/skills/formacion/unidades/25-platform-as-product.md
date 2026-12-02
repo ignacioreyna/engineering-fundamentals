@@ -35,7 +35,7 @@ Puede identificar una necesidad transversal y convertirla en una capacidad reuti
 | L0 | Resuelve cada pedido como un caso puntual; no ve patrones entre equipos. |
 | L1 | Explica qué es una plataforma interna, un golden path, self-service y la diferencia entre control plane y data plane. |
 | L2 | Construye una herramienta reutilizable con ayuda, pero diseñada desde la tecnología, sin preguntar a sus usuarios ni medir adopción. |
-| L3 | Detecta una necesidad repetida en varios equipos, la convierte en una capacidad self-service con contrato claro, define cómo se mide su adopción y qué casos no cubre. |
+| L3 | Ante pedidos concretos de varios equipos, detecta la necesidad repetida y diseña una capacidad self-service con contrato claro, cómo se mide su adopción y qué casos no cubre. |
 | L4 | Decide qué no entra en la plataforma, diseña puntos de extensión sin perder el golden path, maneja multi-tenancy (aislamiento, cuotas, costos por tenant) y usa feedback loops para priorizar. |
 
 ## Preguntas de diagnóstico
@@ -55,7 +55,7 @@ Puede identificar una necesidad transversal y convertirla en una capacidad reuti
 
 ## Ejercicios
 
-### E1 — Reasoning: ¿es una necesidad de plataforma? [sin IA]
+### E1 — Reasoning: backlog de pedidos a plataforma [sin IA]
 
 Pedidos que recibió un equipo de plataforma de datos en un trimestre, con cuántas veces llegó cada uno y cuánto lleva resolverlo a mano:
 
@@ -90,7 +90,9 @@ Pedir: agrupar por necesidad subyacente, decidir qué merece una capacidad de pl
 - **Primeras dos razonables:** golden path de jobs con alertas (volumen + costo) y ambientes de prueba (costo). Accesos es defendible como segunda si se pondera la espera de los usuarios.
 - **L3:** agrupa por necesidad, usa al menos dos criterios explícitos y deja cosas afuera con razón. **L4:** distingue volumen de costo de riesgo (9 y 12 entran por riesgo), mide en horas en lugar de contar pedidos, y considera el costo de espera del usuario además del costo del equipo de plataforma.
 
-### E2 — Diagnosis: la plataforma que nadie usa
+**Repregunta:** si los accesos (3) tuvieran una espera media de 5 días hábiles para el usuario y fueran un hallazgo abierto de auditoría por falta de trazabilidad, ¿cambia el orden? → **Esperado:** sí, accesos sube a primera o segunda: el costo dominante pasa a ser la espera de 31 pedidos × 5 días y el riesgo de auditoría, no las ~10 h del equipo. El criterio es costo total (incluido el del usuario) y riesgo, no horas de plataforma ni cantidad de pedidos.
+
+### E2 — Diagnosis: framework de pipelines con YAML
 
 Un equipo construyó un framework para crear pipelines con un único YAML. Funciona y está documentado. A 6 meses del lanzamiento, de 15 equipos:
 
@@ -119,6 +121,8 @@ Comentarios recogidos:
 - **Qué cambiar primero:** soporte incremental y una vía de escape (un paso de código propio dentro del framework), y apuntar la adopción a pipelines nuevos en lugar de exigir migraciones.
 - **Penalizar:** "más documentación" o "más difusión" como respuesta principal; los datos muestran que el problema está más adelante.
 - **L3:** usa el embudo para ubicar dónde se pierde la gente y propone hipótesis verificables ligadas a los comentarios. **L4:** prioriza por dónde está la mayor caída, separa adopción en pipelines nuevos de migración, y define qué métrica miraría para saber si el cambio funcionó.
+
+**Repregunta:** si el embudo fuera 4 de 15 visitan la doc, 3 inicializan, 3 deployan una prueba y 2 lo usan en producción, ¿qué cambia? → **Esperado:** ahora la caída está arriba: quien lo prueba lo adopta (2 de 3 que deployan llegan a producción), así que el problema principal pasa a ser descubrimiento y onboarding, y ahí sí difundir es la prioridad. La respuesta depende de dónde cae el embudo, no de una receta.
 
 ### E3 — Implementation: un golden path mínimo
 

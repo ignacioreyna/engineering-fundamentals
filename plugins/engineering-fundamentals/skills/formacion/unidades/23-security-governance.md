@@ -110,12 +110,14 @@ def search(q: str, me: int = Depends(current_user)):
 #### Clave
 
 1. **Autorización rota en `/users/{user_id}` (IDOR).** Valida que haya un usuario autenticado (`me`) pero nunca compara `me` con `user_id`: cualquier usuario logueado puede leer email y CUIT de cualquier otro iterando ids. Es el más grave y el menos visible, porque el endpoint "tiene auth". Fix: verificar ownership (`if user_id != me: 403`) o un permiso explícito para roles que sí pueden ver a otros.
-2. **SQL injection en `/search`.** La query se arma con f-string. Con `q = "zzz' union select id, cuit from users --"` la query queda `... like '%zzz' union select id, cuit from users --%'` y devuelve los CUIT de todos (verificado con SQLite). Fix: parámetros (`like ?` con `f"%{q}%"` como argumento). Notar que `get_user` sí usa parámetros: el problema es inconsistencia, no desconocimiento.
+2. **SQL injection en `/search`.** La query se arma con f-string. Con `q = "zzz' union select id, cuit from users --"` la query queda `... like '%zzz' union select id, cuit from users --%'` y devuelve los CUIT de todos (verificado con el `sqlite3` de Python 3.12). Fix: parámetros (`like ?` con `f"%{q}%"` como argumento). Notar que `get_user` sí usa parámetros: el problema es inconsistencia, no desconocimiento.
 3. **Header `Authorization` en los logs.** El middleware loguea todos los headers: cualquier persona con acceso a los logs puede reusar los tokens. Fix: redactar headers sensibles (`authorization`, `cookie`) o loguear solo método, ruta, status y un id de request.
 4. **Secreto en el código.** `PAYMENTS_API_KEY` queda en el repo y en su historial. Fix: gestor de secretos o variable inyectada en runtime, y **rotar la key**, porque ya quedó expuesta en el historial de git aunque se borre la línea.
 5. (Extra) `/search` devuelve emails de todos los usuarios a cualquier usuario autenticado; aunque se arregle la inyección, puede ser una fuga de datos según el negocio.
 
 - **L3:** encuentra al menos 3 de los 4 primeros, **incluido el IDOR**, y explica el impacto. **L4:** los encuentra todos, prioriza por impacto (IDOR e inyección exponen PII de todos los usuarios), menciona la rotación del secreto y propone controles que eviten la recurrencia (tests de autorización por endpoint, linter de SQL dinámico, detección de secretos en CI).
+
+**Repregunta:** si `user_id` fuera un UUID aleatorio en lugar de un entero, ¿se arregla el IDOR? → **Esperado:** no. Dificulta enumerar, pero la autorización sigue faltando: los ids se filtran por URLs, logs, links compartidos o el propio `/search`, que devuelve ids. Es seguridad por oscuridad; el fix sigue siendo comparar con `me`.
 
 ### E2 — Reasoning: evaluar una policy IAM [sin IA]
 
@@ -170,6 +172,8 @@ Reglas de evaluación (documentadas por AWS para una sola cuenta): todo empieza 
 | 6 | Denegado (explícito) | `DenyPII` matchea `curated/ventas/pii/x.parquet`. |
 
 - **L3:** los 6 correctos, con el 2 explicado por el tipo de recurso de `ListBucket` y el 3 por la precedencia del deny explícito. **L4:** además ve que `DenyPII` solo cubre `GetObject`: con `s3:*` en `curated/`, el rol puede leer PII ahí con `s3:GetObjectVersion` si el bucket tiene versionado, y puede copiar o borrar esos objetos. Un deny por acción es frágil; conviene denegar un conjunto de acciones (`s3:GetObject*`) o, mejor, no dar `s3:*`.
+
+**Repregunta:** se agrega un cuarto statement `Allow s3:GetObject` sobre `arn:aws:s3:::acme-datalake/raw/pii/*`. ¿Se puede leer `raw/pii/clientes.csv`? → **Esperado:** no. En IAM un `Deny` explícito que matchea gana sobre cualquier `Allow`, por más específico que sea; no rige "el más específico gana" como en otras reglas de acceso. Para habilitarlo hay que achicar el `Deny`.
 
 ### E3 — Implementation: least privilege
 

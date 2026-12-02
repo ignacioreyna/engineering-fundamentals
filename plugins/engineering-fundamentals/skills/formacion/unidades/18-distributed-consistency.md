@@ -69,7 +69,9 @@ Un cluster de 5 nodos con consenso por mayoría (tipo Raft) se parte en dos: 2 n
 - **Lecturas:** si el líder viejo responde lecturas desde su estado local, puede devolver datos viejos durante la partición. Para lecturas linealizables tiene que confirmar que sigue siendo líder (consultar a la mayoría, o leases con supuestos de reloj).
 - **L3:** describe ambos lados correctamente y explica por qué nunca se confirman escrituras en el lado minoritario. **L4:** detecta el problema de lecturas desde un líder viejo y cómo se resuelve.
 
-### E2 — Diagnosis: el lock que no protege
+**Repregunta:** la partición deja tres grupos aislados de 2, 2 y 1 nodos. ¿Qué pasa? → **Esperado:** ningún grupo tiene mayoría (3 de 5): nadie puede elegir líder ni confirmar escrituras, y el cluster queda sin escrituras hasta que se reconecte. Es la elección de consistencia sobre disponibilidad: es preferible no responder a confirmar algo que otra mayoría podría contradecir.
+
+### E2 — Diagnosis: job con lock en Redis
 
 Un job corre en varias instancias:
 
@@ -98,6 +100,8 @@ Correcciones:
 - **No depender del lock para la corrección:** reclamar filas con una actualización condicional en la base (`update ... set owner = :me where id = :id and status = 'pending'`) y hacer el procesamiento idempotente.
 - Renovar el TTL no alcanza: una pausa (GC, VM congelada) más larga que el TTL reproduce el problema.
 - **L3:** encuentra la doble ejecución y el `delete` ajeno con una línea de tiempo concreta. **L4:** propone fencing o reclamo condicional, y explica por qué un lock con TTL solo es una optimización y no garantiza exclusión mutua.
+
+**Repregunta:** se reemplaza Redis por un lock de etcd o ZooKeeper, que usan consenso. ¿Queda resuelto? → **Esperado:** no por sí solo. El consenso hace que el estado del lock sea correcto, pero el cliente puede seguir creyendo que lo tiene después de que su lease venció (pausa de GC, red lenta) y escribir igual. Sigue haciendo falta que el storage verifique un fencing token; estos sistemas lo facilitan (revisión de etcd, zxid de ZooKeeper), pero alguien tiene que chequearlo.
 
 ### E3 — Implementation: simular quorums
 

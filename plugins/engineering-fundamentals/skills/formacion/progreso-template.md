@@ -12,6 +12,7 @@ track: sin-definir        # core | data-platform | complementaria | todos
 Estados: `sin-evaluar`, `cursar`, `reforzar`, `skip-probable`, `en-curso`, `completada`, `skip`.
 Fuente: `autodeclarado`, `diagnostico-general`, `evaluacion-unidad`.
 Solo `skip` y `completada` con fuente `evaluacion-unidad` y nivel ≥ L3 son confirmados.
+Tras una evaluación por unidad: L3-L4 → `skip` (no la cursó) o `completada` (la cursó); L2 → `reforzar`; L0-L1 → `cursar`. El nivel vigente es el de la última evaluación.
 
 | # | Unidad | Nivel | Estado | Fuente | Fecha |
 |---|--------|-------|--------|--------|-------|
@@ -61,5 +62,5 @@ Una entrada por evaluación o sesión, la más reciente arriba. Formato:
 ### YYYY-MM-DD — NN Unidad — tipo (evaluacion-unidad | sesion | diagnostico-general)
 - Nivel: LX (antes: LY)
 - Evidencia: …
-- Ítems usados: … (para no repetirlos en un reintento)
+- Ítems: uno por línea, con resultado. Ej.: `E1 Reasoning: pass sin pista; repregunta: pass`, `Pregunta diag. 3: parcial`, `E4 Defense: fail` (sirven para no repetirlos en un reintento)
 - Pendiente: …

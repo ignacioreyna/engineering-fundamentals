@@ -55,7 +55,7 @@ Puede diseñar una comunicación asíncrona tolerante a fallos sin asumir garant
 
 ## Ejercicios
 
-### E1 — Reasoning: dónde se pierde o se duplica [sin IA]
+### E1 — Reasoning: consumidor de cobros sobre una cola [sin IA]
 
 Consumidor de una cola con visibility timeout de 30 s:
 
@@ -79,7 +79,9 @@ loop:
   - extender el visibility timeout mientras se procesa, o fijarlo por encima del peor caso.
 - **L3:** encuentra los dos caminos de duplicación y propone la idempotency key. **L4:** explica por qué ajustar el timeout no alcanza solo (siempre puede haber una pausa más larga) y que la idempotencia del efecto externo es la defensa real.
 
-### E2 — Diagnosis: saldos inflados después de un rebalanceo
+**Repregunta:** se sube el visibility timeout a 120 s y el pago sigue tardando 40 s. ¿Desaparece el riesgo de doble cobro? → **Esperado:** no. Desaparece el camino del procesamiento lento, pero si el proceso muere entre `charge_customer` y `delete` el mensaje reaparece y se cobra de nuevo. Lo que elimina el duplicado es la idempotencia del cobro, no el timeout.
+
+### E2 — Diagnosis: consumidor de saldos en un consumer group
 
 Consumidor de eventos `PaymentApproved` en un consumer group:
 
@@ -100,6 +102,8 @@ Llegan 10 eventos de 100 cada uno, alternados entre `u1` y `u2` (`e0`..`e9`; los
 - Fix verificado: tabla `processed(event_id primary key)` escrita **en la misma transacción** que el update; si el insert viola la clave, el evento ya se aplicó y se saltea. Resultado: 500 / 500.
 - Alternativas: guardar el offset en la misma base y transacción que el efecto, o modelar el saldo como suma de movimientos con `event_id` único.
 - **L3:** calcula los saldos, identifica at-least-once más no idempotencia y propone la tabla de procesados en la misma transacción. **L4:** explica por qué la tabla de procesados fuera de la transacción no alcanza (una caída entre ambas escrituras) y qué pasa si el mismo evento llega a dos consumidores a la vez.
+
+**Repregunta:** sin el fix, el último offset confirmado era el de `e2` y el rebalanceo ocurre después de procesar `e9`. ¿Qué saldos quedan? → **Esperado:** se reentregan `e3`..`e9`: `u1` = 900 (reaplica `e3`, `e5`, `e7`, `e9`) y `u2` = 800 (reaplica `e4`, `e6`, `e8`); verificado con SQLite. El error crece con el atraso del commit del offset respecto de lo procesado, no con la cantidad de eventos.
 
 ### E3 — Implementation: outbox
 

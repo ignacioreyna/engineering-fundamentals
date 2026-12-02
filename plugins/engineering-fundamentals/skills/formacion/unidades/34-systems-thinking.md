@@ -35,7 +35,7 @@ Puede defender una decisión técnica considerando sus consecuencias sistémicas
 | L0 | Evalúa decisiones solo por su efecto inmediato en su propio componente. |
 | L1 | Explica feedback loops, efectos de segundo orden y la diferencia entre decisiones reversibles e irreversibles. |
 | L2 | Identifica consecuencias de segundo orden cuando se las preguntan, pero no las incluye por iniciativa propia al proponer algo. |
-| L3 | Al proponer una decisión, anticipa efectos sobre otros equipos, costos e incentivos, evalúa riesgo y reversibilidad, y la comunica por escrito a la audiencia adecuada. |
+| L3 | Al proponer una decisión, anticipa efectos sobre otros equipos, costos e incentivos, evalúa riesgo y reversibilidad, y redacta en la sesión cómo la comunicaría (a quién, qué y por qué canal) a la audiencia adecuada. |
 | L4 | Ajusta la velocidad y el rigor de la decisión según su reversibilidad, decide bajo incertidumbre con experimentos baratos, y se hace cargo del resultado (incluido corregir en público). |
 
 ## Preguntas de diagnóstico
@@ -53,7 +53,7 @@ Puede defender una decisión técnica considerando sus consecuencias sistémicas
 
 ## Ejercicios
 
-### E1 — Reasoning: la métrica que se optimiza sola [sin IA]
+### E1 — Reasoning: objetivo trimestral de alertas [sin IA]
 
 Para reducir incidentes, el equipo empieza a medir "cantidad de alertas por semana" y se fija el objetivo de bajarla un 50% en un trimestre. El objetivo entra en la evaluación de desempeño del equipo.
 
@@ -73,7 +73,9 @@ Qué medir en su lugar: resultados para el usuario (SLOs y su error budget, inci
 - **L3:** predice la manipulación de la métrica (1, 2) y propone medir resultados.
 - **L4:** además identifica el lazo (4) y el efecto del incentivo (3), y propone métricas pareadas que se controlen entre sí (ej. alertas accionables junto con tiempo de detección).
 
-### E2 — Diagnosis: el memo que no vio el segundo orden
+**Repregunta:** si el objetivo atado a la evaluación de desempeño fuera "bajar a la mitad el tiempo de detección de incidentes", ¿desaparece el problema? → **Esperado:** mejora, porque mide un resultado, pero Goodhart aplica a cualquier métrica convertida en objetivo: se puede mover cuándo se registra el inicio del incidente, dejar de declarar incidentes, o sobrealertar (más alertas detectan antes pero generan fatiga y alertas ignoradas). La respuesta es parear métricas que se controlen entre sí (detección, alertas accionables, incidentes reportados por usuarios) y no atar una sola a la evaluación.
+
+### E2 — Diagnosis: memo sobre los tests de integración
 
 Memo de decisión enviado al equipo:
 
@@ -99,6 +101,8 @@ Condiciones razonables para aprobar: dueño rotativo del nocturno con tiempo aco
 
 - **L3:** encuentra al menos 5, incluidos 1, 3 y 7.
 - **L4:** además propone alternativas que eliminan el costo en vez de moverlo (6) y diseña la decisión como experimento reversible con métricas pareadas.
+
+**Repregunta:** si el memo propusiera correr los tests de integración en el merge queue (antes de entrar a `main`) en vez del build nocturno, ¿qué problemas siguen? → **Esperado:** se resuelven la atribución (1) y `main` roto (2), porque cada cambio se prueba antes de entrar. Pero el tiempo hasta mergear sigue en ~25 minutos y, si la cola serializa, limita cuántos PRs entran por día (hay que agrupar); los tests flaky ahora bloquean a todos; el costo de runners no baja; y siguen faltando medición y criterio de reversión (7).
 
 ### E3 — Implementation: mapear el sistema
 

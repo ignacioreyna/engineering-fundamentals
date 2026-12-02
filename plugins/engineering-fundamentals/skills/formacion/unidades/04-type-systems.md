@@ -96,7 +96,9 @@ False
 - **L3:** acierta todas salvo, como mucho, el caso `+=` sobre la tupla, y explica cada una.
 - **L4:** explica el `+=` (mutación + reasignación) y por qué en dinero se usa `Decimal` o enteros.
 
-### E2 — Diagnosis: el NOT IN que devuelve cero
+**Repregunta:** con `t = ([1, 2], "x")`, ¿qué pasa con `t[1] += "y"` y cómo queda `t`? → **Esperado:** lanza `TypeError` y `t` queda `([1, 2], 'x')` sin cambios: un `str` es inmutable, así que `+=` crea un string nuevo y lo único que intenta es la reasignación, que falla. Con la lista el `+=` mutaba antes de fallar (verificado ejecutando).
+
+### E2 — Diagnosis: usuarios sin compras en un canal
 
 Tablas:
 
@@ -122,13 +124,15 @@ Pedidos: qué devuelve cada una, qué debería devolver, por qué, y cómo se ar
 
 #### Clave
 
-Verificado en DuckDB:
+Verificado en DuckDB 2.0.1:
 
 - La primera devuelve **0** y debería devolver **3** (usuarios 2, 3, 4). La subquery contiene un `NULL`: `user_id NOT IN (1, NULL)` se evalúa como `user_id <> 1 AND user_id <> NULL`, y `user_id <> NULL` es `NULL` (desconocido). La condición nunca es verdadera.
 - Fix: `NOT EXISTS (select 1 from compras c where c.canal = 'X' and c.user_id = u.user_id)` → 3. O filtrar `user_id is not null` en la subquery → 3.
 - La segunda devuelve **1** (solo UY) y probablemente debería devolver **2**: el usuario con `pais` NULL no cumple `<> 'AR'` porque la comparación con NULL es desconocida. Fix si NULL cuenta como "no AR": `pais is distinct from 'AR'` → 2.
 - **L3:** explica la lógica de tres valores y arregla ambas.
 - **L4:** nota que la segunda es una decisión de negocio (¿un usuario sin país es "no argentino"?) y no solo un bug técnico, y prefiere `NOT EXISTS` como patrón por defecto.
+
+**Repregunta:** ahora `compras` no tiene NULL (solo `(1,'X'), (2,'Y')`), pero `usuarios` tiene una fila con `user_id` NULL (`(NULL,'BR')` en lugar de `(3,NULL)`). ¿Qué cuentan el `NOT IN` y el `NOT EXISTS`? → **Esperado:** `NOT IN` da 2 (usuarios 2 y 4): `NULL NOT IN (1)` es desconocido y la fila se descarta. `NOT EXISTS` da 3: la correlación `c.user_id = u.user_id` no encuentra nada para el NULL, así que "no existe" es verdadero. No son equivalentes cuando la columna externa admite NULL (verificado en DuckDB 2.0.1).
 
 ### E3 — Implementation: tipos que impiden estados inválidos
 
@@ -142,9 +146,14 @@ Comparar contra el modelo "naive": una sola dataclass con `estado: str` y los ca
 
 #### Clave
 
-Modelo de referencia (Python 3.11+ por `typing.assert_never`; verificado con mypy 2.x en modo `--strict`):
+Modelo de referencia (Python 3.11+ por `typing.assert_never`; verificado con mypy 2.4.1 en modo `--strict`):
 
 ```python
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import assert_never
+
 @dataclass(frozen=True)
 class Creado:
     id: int
@@ -164,9 +173,12 @@ Pedido = Creado | Pagado | Cancelado
 
 def descripcion(p: Pedido) -> str:
     match p:
-        case Creado(): ...
-        case Pagado(): ...
-        case Cancelado(): ...
+        case Creado():
+            return f"pedido {p.id} creado"
+        case Pagado():
+            return f"pedido {p.id} pagado: {p.monto}"
+        case Cancelado():
+            return f"pedido {p.id} cancelado: {p.motivo}"
         case _:
             assert_never(p)
 ```

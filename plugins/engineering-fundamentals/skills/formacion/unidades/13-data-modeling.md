@@ -55,7 +55,7 @@ Puede diseñar un modelo de datos consistente con un dominio de negocio y sus pa
 
 ## Ejercicios
 
-### E1 — Reasoning: el join que multiplica
+### E1 — Reasoning: órdenes con ítems y pagos
 
 ```sql
 -- orders: (1, cliente 100), (2, cliente 200), (3, cliente 300)
@@ -74,7 +74,7 @@ group by o.order_id;
 #### Clave
 
 - Orden 1: 3 ítems × 2 pagos = 6 filas. `items_total` = 60 × 2 = **120**; `paid_total` = 60 × 3 = **180**. Orden 2: 1 × 1 → n = 1, 50 y 50. Orden 3 **no aparece** (no tiene pagos, inner join la descarta).
-- Resultado: `(1, 6, 120, 180)`, `(2, 1, 50, 50)`. Verificado con DuckDB.
+- Resultado: `(1, 6, 120, 180)`, `(2, 1, 50, 50)`. Verificado con DuckDB 2.0.1.
 - Problema: dos relaciones 1:N independientes (ítems y pagos) unidas por la misma clave producen un producto cartesiano por orden (fan-out, también llamado *chasm trap*).
 - Fix: agregar cada relación a grano orden antes de unir, y usar `left join` si se quieren las órdenes sin pagos:
 
@@ -90,7 +90,9 @@ left join p using (order_id);
 
 - **L3** requiere predecir los números (o al menos el 6 y la duplicación en ambas sumas) y notar que la orden 3 desaparece.
 
-### E2 — Diagnosis: la dimensión histórica que duplica [sin IA]
+**Repregunta:** alguien propone dejar la query como está y cambiar a `sum(distinct i.amount)` y `sum(distinct p.amount)`; con estos datos da `(1, 6, 60, 60)` y `(2, 1, 50, 50)`. ¿Queda bien? → **Esperado:** no, acierta por casualidad: `distinct` colapsa montos iguales, no filas repetidas. Si la orden 1 tuviera dos pagos de 30, `paid_total` daría 30 en vez de 60 (verificado con DuckDB 2.0.1). El fix es agregar cada relación a grano orden antes del join.
+
+### E2 — Diagnosis: ventas por rubro con dimensión SCD2 [sin IA]
 
 ```sql
 -- dim_merchant (SCD2): merchant_id, category, valid_from, valid_to
@@ -123,9 +125,11 @@ join dim_merchant d
 - Alternativa: resolver la clave sustituta de la versión (`merchant_sk`) al cargar el hecho y joinear por esa clave.
 - **L3:** identifica las versiones múltiples y escribe el join temporal. **L4:** además menciona el intervalo semiabierto (con `<=` en ambos extremos, la fecha de corte matchea dos versiones), un test de que el join no cambia el conteo del hecho, y la opción de clave sustituta.
 
+**Repregunta:** con el join temporal ya corregido, la versión 'supermercado' del comercio 7 empieza el 2024-07-01 (queda un hueco de un mes) y hay una transacción de 80 el 2024-06-15. ¿Qué da el reporte? → **Esperado:** la transacción desaparece sin error: el reporte suma 350 y el hecho 430 (verificado con DuckDB 2.0.1). Un hueco pierde filas y un solapamiento las duplica; por eso el test es "cada hecho matchea exactamente una versión" (o un `left join` con miembro desconocido que haga visible el hueco).
+
 ### E3 — Implementation: modelo dimensional de pagos
 
-En el sandbox, con DuckDB (`uv run --with duckdb python`). Dominio: una billetera digital donde usuarios pagan en comercios con QR o tarjeta; algunos pagos tienen una promoción aplicada (como máximo una); los comercios cambian de rubro y de plan comercial con el tiempo.
+En el sandbox, con DuckDB (`uv run -p 3.12 --with duckdb==2.0.1 python`). Dominio: una billetera digital donde usuarios pagan en comercios con QR o tarjeta; algunos pagos tienen una promoción aplicada (como máximo una); los comercios cambian de rubro y de plan comercial con el tiempo.
 
 1. Declarar el grano de cada tabla en un comentario.
 2. Crear el modelo (hechos y dimensiones) con datos sintéticos.

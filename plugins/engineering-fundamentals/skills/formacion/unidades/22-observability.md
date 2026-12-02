@@ -54,7 +54,7 @@ Puede diagnosticar un incidente utilizando señales de observabilidad y no solam
 
 ## Ejercicios
 
-### E1 — Diagnosis: el deploy sospechoso
+### E1 — Diagnosis: alerta de latencia y errores en la API
 
 Escribir en el sandbox `generar_incidente.py` y correrlo. Genera `requests.csv`, `app.log`, `jobs.log` y `db_metrics.csv` para una hora de tráfico de una API.
 
@@ -127,6 +127,8 @@ Resultados verificados con `seed(42)`:
 - Rollback: no resuelve nada (la v2.2 falla igual). Mitigación: limitar o mover el job. Fix: pool separado para el batch, réplica de lectura para reportes, o límite de conexiones por cliente.
 - **L3:** segmenta por versión y por minuto, descarta el deploy con datos y llega al pool. **L4:** además propone una alerta sobre saturación del pool (señal de causa, útil para diagnóstico) sin reemplazar la alerta por síntoma, y una acción de postmortem sobre cómo se agendan jobs que comparten recursos.
 
+**Repregunta:** en la misma ventana la v2.3 hubiera tenido 40% de error y la v2.2 15%. ¿Cambia la conclusión? → **Esperado:** hay dos problemas. El pool explica el 15% de base en ambas versiones; el exceso de la v2.3 sobre ese baseline sí es atribuible al deploy. El rollback del canary es correcto, pero no resuelve el 15%. Comparar contra el baseline concurrente, no contra cero.
+
 ### E2 — Reasoning: error budget [sin IA]
 
 Servicio con SLO de disponibilidad de **99,9%** medido por requests en una ventana de **30 días**. Tráfico uniforme de **2.000.000 requests/día**. La tasa de error de fondo es **0,02%**. Hubo un incidente de **45 minutos** con **20%** de errores.
@@ -144,7 +146,9 @@ Servicio con SLO de disponibilidad de **99,9%** medido por requests en una venta
 4. 30 × 24 × 60 × 0,001 = **43,2 minutos**.
 - **L4:** conecta con alertas multiventana (por ejemplo, alertar si en 1 h se consume el 2% del budget, que equivale a burn rate 14,4 para una ventana de 30 días) y con la política de qué se hace cuando el budget se agota (congelar features, priorizar confiabilidad).
 
-### E3 — Reasoning: promedios que mienten
+**Repregunta:** el incidente hubiera sido de 45 minutos con 100% de error. ¿Qué parte del budget consume y a qué burn rate? → **Esperado:** 62.500 fallidos = **104%** del budget: agotado solo con el incidente. Burn rate 1000x; a ese ritmo el budget completo dura 43,2 minutos, lo mismo que la caída total que permite el SLO por tiempo (punto 4).
+
+### E3 — Reasoning: latencias y percentiles
 
 100 requests: 98 tardan 50 ms y 2 tardan 5000 ms.
 
@@ -156,6 +160,8 @@ Servicio con SLO de disponibilidad de **99,9%** medido por requests en una venta
 1. Promedio = (98 × 50 + 2 × 5000) / 100 = **149 ms**. Ordenados, p50 = valor 50 = **50 ms**; p95 = valor 95 = **50 ms**; p99 = valor 99 = **5000 ms**. El promedio no describe a ningún request real; p95 dice "todo bien" y p99 muestra el problema.
 2. No. El p99 global depende de las distribuciones completas, no de los p99 por instancia; puede estar en cualquier punto entre ambos según la forma de cada distribución. Para agregar hacen falta histogramas con buckets comunes (o datos crudos).
 - **L3:** calcula bien y rechaza el promedio de percentiles con argumento.
+
+**Repregunta:** de los 100 requests, solo 1 tarda 5000 ms y 99 tardan 50 ms. ¿Cuánto dan promedio y p99? → **Esperado:** promedio 99,5 ms y p99 (nearest-rank, valor 99) = **50 ms** (verificado). Con exactamente 1% de lentos, el p99 no los ve: hace falta p99.9 o el máximo. Un percentil solo mira lo que está por debajo de su rango.
 
 ### E4 — Defense: SLOs de un pipeline de datos
 

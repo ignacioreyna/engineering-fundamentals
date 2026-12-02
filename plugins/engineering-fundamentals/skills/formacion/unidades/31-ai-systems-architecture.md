@@ -56,27 +56,30 @@ Puede diseñar un sistema que incorpore IA sin delegarle decisiones que requiera
 
 ## Ejercicios
 
-### E1 — Reasoning: ¿dónde está la garantía? [sin IA]
+### E1 — Reasoning: pago de facturas de proveedores [sin IA]
 
-Diseño propuesto para soporte: un agente lee los mails de clientes que piden reintegros, decide si corresponde, calcula el monto y ejecuta el reintegro con una tool `issue_refund`. Las reglas de negocio (máximo el total pagado, solo dentro de 30 días, una vez por orden) están escritas en el system prompt.
+Diseño propuesto para cuentas a pagar: un agente lee los mails que mandan los proveedores con su factura en PDF, extrae los datos, identifica al proveedor y la orden de compra, decide si la factura se paga, calcula el monto (con retenciones impositivas), programa la transferencia con una tool `schedule_payment(cuit, cbu, monto)` y le confirma al proveedor. Las reglas de negocio (no pagar más que la orden de compra, solo proveedores dados de alta, cada factura una sola vez) están escritas en el system prompt.
 
-**Pregunta:** para cada paso (leer el mail, identificar la orden, decidir si corresponde, calcular el monto, ejecutar, notificar), ¿es determinístico o probabilístico hoy? ¿Cuáles deberían ser determinísticos y dónde falta una garantía?
+**Pregunta:** para cada paso (leer el mail y la factura, identificar proveedor y orden, decidir si se paga, calcular el monto, elegir la cuenta destino, ejecutar, confirmar), ¿es determinístico o probabilístico hoy? ¿Cuáles deberían ser determinísticos y dónde falta una garantía?
 
 #### Clave
 
 | Paso | Hoy | Debería |
 |------|-----|---------|
-| Leer el mail y extraer intención y orden mencionada | Modelo | Modelo (es lenguaje natural; tolera error si después se valida) |
-| Identificar la orden | Modelo | Código: buscar órdenes del remitente; si el mail cita una orden que no es suya, rechazar |
-| Decidir si corresponde | Modelo | Código: reglas de 30 días, total y "ya reintegrada" evaluadas sobre datos, no sobre el texto |
-| Calcular el monto | Modelo | Código: sale del registro de la orden, nunca del output del modelo |
-| Ejecutar | Tool sin límites | Tool idempotente (clave por orden), con tope, y aprobación humana arriba de un umbral o en casos dudosos |
-| Notificar | Después de ejecutar | Fuera de la transacción del reintegro; su falla no debe reejecutar nada |
+| Leer el mail y la factura, extraer CUIT, número de factura, orden y monto | Modelo | Modelo (extracción de documentos; tolera error si después se valida contra datos) |
+| Identificar proveedor y orden | Modelo | Código: proveedor por CUIT en el maestro de proveedores; la orden tiene que existir y ser de ese proveedor; el remitente tiene que ser un contacto registrado |
+| Decidir si se paga | Modelo | Código: control cruzado de orden de compra, recepción y factura; factura no pagada antes (CUIT + número único) |
+| Calcular el monto | Modelo | Código: sale de la orden, la recepción y las reglas de retención; el monto extraído de la factura solo se compara |
+| Elegir la cuenta destino | Modelo (del mail) | Código: la cuenta registrada en el maestro. Un cambio de cuenta nunca se acepta por mail: va por un proceso aparte con verificación por otro canal |
+| Ejecutar | Tool sin límites | Tool idempotente (clave CUIT + número de factura), con tope, y aprobación humana arriba de un umbral o ante cualquier discrepancia |
+| Confirmar | Después de ejecutar | Fuera de la transacción del pago; su falla no reejecuta nada |
 
-Garantías faltantes que hay que nombrar: reglas en el prompt no son controles (el modelo puede ignorarlas o ser convencido por el contenido del mail: prompt injection), no hay idempotencia, no hay autorización por remitente, no hay registro auditable de por qué se decidió.
+Garantías faltantes que hay que nombrar: reglas en el prompt no son controles (el modelo puede ignorarlas, y el texto del mail o del PDF puede traer instrucciones: prompt injection); la cuenta destino sale de un dato no confiable (el fraude clásico es el mail "cambiamos de cuenta bancaria"); no hay idempotencia; no hay autorización por remitente; no queda registro auditable de por qué se pagó.
 
-- **L3:** saca del modelo la decisión, el monto y la identificación de la orden, y pide idempotencia y aprobación humana para lo irreversible.
-- **L4:** además diseña el flujo como workflow fijo con el modelo solo en la extracción/clasificación, define cómo se mide (casos que *no* deben reintegrarse) y trata el contenido del mail como entrada no confiable.
+- **L3:** saca del modelo la decisión, el monto, la cuenta destino y la identificación de proveedor y orden, y pide idempotencia y aprobación humana para lo irreversible.
+- **L4:** además diseña el flujo como workflow fijo con el modelo solo en la extracción, define cómo se mide (facturas que *no* deben pagarse: duplicadas, de proveedores no registrados, con cuenta cambiada, con monto mayor a la orden) y trata el mail y el PDF como entrada no confiable.
+
+**Repregunta:** si el agente solo *propusiera* cada pago y una persona de tesorería lo aprobara siempre antes de ejecutarse, ¿siguen faltando garantías? → **Esperado:** sí. El aprobador ve lo que el modelo extrajo (monto, cuenta, orden): si no se lo contrasta contra la orden, la recepción y el maestro, aprueba datos no verificados, y con cientos de facturas por día la aprobación se vuelve automática. Siguen haciendo falta la idempotencia, el control cruzado en código y que la cuenta salga del maestro; la aprobación humana es una capa más, no el reemplazo de los controles.
 
 ### E2 — Diagnosis: el agente de reintegros
 
@@ -147,6 +150,8 @@ Problemas plantados (verificados con un `call_model` stub que devuelve llamadas 
 
 - **L3:** encuentra al menos 5, incluidos monto, autorización, idempotencia y el reintento que duplica.
 - **L4:** además critica la evaluación, propone sacar decisión y monto del modelo (workflow) y separa la notificación del efecto (outbox o cola).
+
+**Repregunta:** si `issue_refund` chequeara `order["refunded"]` y lanzara una excepción cuando la orden ya estaba reintegrada, ¿se resuelve el problema del reintento que duplica? → **Esperado:** el segundo reintegro se evita, pero aparece otro problema: con la notificación fallando una vez, el reintento vuelve a llamar al modelo, `issue_refund` lanza, el `except` lo traga y tras 3 llamadas al modelo el cliente recibe "No pudimos procesar tu pedido" con el reintegro ya hecho y sin confirmación (verificado con stubs: 1 reintegro, 3 llamadas, 0 notificaciones). Además, chequear y después escribir sin lock ni restricción única no protege ante dos mails procesados en paralelo. La solución es la idempotencia con clave (devolver el resultado previo) y separar la notificación del efecto.
 
 ### E3 — Implementation: el output que rompe el parser
 

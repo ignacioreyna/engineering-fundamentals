@@ -74,7 +74,9 @@ select sum(amount) from events where event_date = date '2024-03-15';
 - (d) Depende de cómo están físicamente ordenadas las filas. Si se insertaron en orden de fecha (filas del día contiguas): 2,74 M × 400 B ≈ **~1,1 GB** más el índice. Si están desordenadas, cada fila puede estar en una página distinta: hasta 2,74 M lecturas aleatorias de página, que en volumen puede acercarse a leer la tabla completa. Por eso los optimizadores suelen preferir un scan completo a un índice poco selectivo o mal correlacionado.
 - **L3:** (a), (b) y (c) con orden de magnitud correcto. **L4:** el matiz de (d) sobre la correlación física y el de (c) sobre la columna de partición.
 
-### E2 — Diagnosis: el saldo que pierde una operación
+**Repregunta:** misma tabla columnar particionada por `event_date` (escenario c), pero la consulta es `select * from events where event_date = date '2024-03-15'`. ¿Cuánto lee? → **Esperado:** las 50 columnas de la partición: 2,74 M × 400 B ≈ **1,1 GB**, el mismo orden que el escenario (d) con filas ordenadas. La ventaja del columnar viene de leer pocas columnas; con `select *` solo queda la poda por partición y la compresión.
+
+### E2 — Diagnosis: débitos concurrentes sobre una cuenta
 
 Postgres, nivel de aislamiento por defecto (`READ COMMITTED`). Dos requests concurrentes debitan de la misma cuenta. La aplicación lee el saldo, calcula el nuevo valor y lo escribe:
 
@@ -106,9 +108,11 @@ commit;
   4. `REPEATABLE READ` o `SERIALIZABLE` con reintento ante error de serialización.
 - **L4:** el mismo nombre de nivel no garantiza el mismo comportamiento. En MySQL/InnoDB, `REPEATABLE READ` no detecta este caso: el `UPDATE` lee la versión vigente de la fila y el lost update ocurre igual. Hay que conocer las garantías concretas del motor.
 
+**Repregunta:** misma secuencia en `READ COMMITTED`, pero T2 ejecuta su `UPDATE` (con el 800 ya calculado) mientras T1 todavía no commiteó. ¿Cambia el resultado? → **Esperado:** no. El `UPDATE` de T2 se bloquea por el lock de fila de T1 y, cuando T1 commitea, escribe igual el literal 800: el lock protege la escritura, no el valor que la aplicación calculó con una lectura vieja. Queda 800. Lo que lo evita es que la lectura participe del lock (`for update`) o que el cálculo esté en el `UPDATE` (`balance = balance - 200`). (Por documentación de PostgreSQL; no ejecutado.)
+
 ### E3 — Implementation: filas vs. columnas, medido
 
-En el sandbox (`uv run --with duckdb python`; `sqlite3` viene con Python):
+En el sandbox (`uv run -p 3.12 --with duckdb==2.0.1 python`; `sqlite3` viene con Python):
 
 1. Generar una tabla de 1 millón de filas con `id`, `dt` (365 fechas), 18 columnas enteras y `amount`.
 2. Cargarla en SQLite (orientado a filas, `id` como `INTEGER PRIMARY KEY`), en DuckDB y en un archivo Parquet.

@@ -78,7 +78,9 @@ Se publican las versiones 2.3.5, 2.4.0 y 3.0.0.
 - **L3:** rangos correctos y (d) clasificado como major.
 - **L4:** separa el rango declarado (qué acepto) del lockfile (qué instalo), y propone actualizar deliberadamente (Renovate o Dependabot con tests) en vez de discutir si el rango debería ser más estricto o más laxo.
 
-### E2 — Diagnosis: el CI que se rompió solo
+**Repregunta:** la 2.3.5 resulta ser la que cambia el default de `redondeo` (un cambio major publicado como patch). ¿Qué servicios lo reciben en un build nuevo y qué lo habría evitado? → **Esperado:** los tres: 2.3.5 entra en los tres rangos (verificado con `packaging.specifiers`). Ningún rango protege de una versión mal numerada; lo que lo evita es un lockfile más upgrades explícitos que corran los tests.
+
+### E2 — Diagnosis: build de CI de un servicio con pandas
 
 `requirements.txt`:
 
@@ -102,6 +104,8 @@ El CI pasaba. Hoy falla con `AttributeError: 'DataFrame' object has no attribute
 - **Fix de fondo:** un lockfile (`uv lock`, `pip-tools`) que fije también las dependencias transitivas, y actualizaciones en PRs propios (Renovate o Dependabot) que corran los tests. Así un upgrade rompe un PR de upgrade, no un PR cualquiera.
 - **L3:** identifica la causa y propone el lockfile.
 - **L4:** separa el arreglo del código de la política de dependencias, y menciona tratar los deprecation warnings antes de que se vuelvan errores.
+
+**Repregunta:** si `requirements.txt` dijera `pandas==1.5.3` (versión exacta) pero sin lockfile, ¿se puede volver a romper el build sin tocar el código? → **Esperado:** sí. Las dependencias transitivas siguen sueltas: con numpy 2.x, `import pandas` 1.5.3 falla con `ValueError: numpy.dtype size changed, may indicate binary incompatibility`; y si la imagen de CI pasa a Python 3.12, pandas 1.5.3 no tiene wheel y falla al compilar (ambos verificados). Fijar el paquete directo no es fijar el entorno.
 
 ### E3 — Implementation: encontrar el commit que rompió algo
 

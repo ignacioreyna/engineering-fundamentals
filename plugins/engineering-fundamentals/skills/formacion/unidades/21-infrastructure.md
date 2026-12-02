@@ -72,7 +72,9 @@ Para cada workload, elegir VM, contenedor orquestado (ECS, Kubernetes) o funció
 - **4 → servicio gestionado** (RDS, Cloud SQL) **o VM con disco persistente.** Lo determinante es el estado: un contenedor con filesystem efímero pierde los datos al reiniciarse. Correrla en Kubernetes exige volúmenes persistentes y operar backups, failover y upgrades.
 - **L3:** las cuatro con un criterio explícito (duración, estado, perfil de carga, latencia), y en el 3 nombra el límite que descarta la función. **L4:** agrega costo de operación (quién parchea, quién hace upgrades) y cuándo cambiaría la decisión (por ejemplo, el 1 pasa a función si el tráfico fuera esporádico).
 
-### E2 — Diagnosis: el worker que nunca termina
+**Repregunta:** el workload 2 pasa a llegar de forma sostenida (cientos de archivos por hora) y cada procesamiento tarda 14 minutos. ¿Sigue siendo función? → **Esperado:** no. Queda a un minuto del límite de 15 min, así que cualquier archivo más grande falla, y la carga sostenida elimina la ventaja de pagar solo lo que corre. Un worker en contenedor consumiendo de una cola. Cambian dos criterios (duración y perfil de carga), no la tecnología.
+
+### E2 — Diagnosis: worker de un archivo diario
 
 Un worker procesa un archivo diario de clientes (unos 2 GB en CSV). Desde hace una semana el archivo del día no se termina de procesar nunca. Esto es lo que hay:
 
@@ -127,7 +129,9 @@ $ kubectl describe pod worker-7d9f8-x2k4q
   - Corre como root (no hay `USER`).
 - **L3:** encuentra el OOMKill y el checkpoint efímero, y explica por qué juntos producen un loop sin progreso. **L4:** además encuentra el secreto en la imagen y los tags `latest`, y prioriza: primero el loop (impacto en el negocio), después el secreto (que hay que rotar, porque ya está expuesto en el registry).
 
-### E3 — Implementation: infraestructura declarativa y drift
+**Repregunta:** se sube el límite a 8 GiB y el proceso ya no se queda sin memoria, pero una vez por día muere por otra causa a mitad del archivo. ¿Retoma desde el checkpoint? → **Esperado:** no. Cada reinicio crea un contenedor nuevo con la capa escribible vacía, así que `/app/state/checkpoint.json` desaparece y arranca de cero. Un `emptyDir` sobreviviría a reinicios del contenedor pero no a que el pod se reprograme en otro nodo; para retomar de verdad hace falta almacenamiento persistente (volumen, base, object storage).
+
+### E3 — Implementation: Terraform con el provider local
 
 En el sandbox, con Terraform y el provider `hashicorp/local` (no hace falta nube):
 

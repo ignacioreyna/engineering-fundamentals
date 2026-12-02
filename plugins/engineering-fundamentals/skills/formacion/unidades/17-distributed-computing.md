@@ -72,7 +72,9 @@ Tabla `events`: 1.000 millones de filas de ~100 bytes, leídas por 500 tareas. T
 - Los optimizadores suelen empujar filtros y proyecciones solos (predicate pushdown, column pruning), pero no siempre: UDFs opacas, datos cacheados con todas las columnas o lecturas de formatos sin estadísticas lo impiden.
 - **L3:** hace las tres cuentas y concluye que broadcast es inviable acá. **L4:** sabe cuándo el optimizador no puede empujar filtros o proyecciones y cómo verificarlo en el plan.
 
-### E2 — Diagnosis: la tarea que no termina [sin IA]
+**Repregunta:** en la pregunta 1, se agrupa por `user_id` (50 millones de usuarios, repartidos al azar) en vez de por país. ¿Cuánto ahorra el combiner? → **Esperado:** casi nada. Cada tarea tiene 2 millones de filas y ~1,96 millones de usuarios distintos, así que manda ~98% de sus filas: ~980 millones de registros en vez de 1.000 millones (verificado con una simulación a escala). La agregación parcial sirve cuando hay muchas filas por clave dentro de cada tarea.
+
+### E2 — Diagnosis: join de eventos con comercios [sin IA]
 
 ```python
 enriched = events.join(merchants, events.merchant_id == merchants.id, "left")
@@ -99,6 +101,8 @@ enriched = joined.unionByName(nulls, allowMissingColumns=True)
 - Para una clave caliente **no nula**, salting: agregar un sufijo aleatorio a la clave caliente y replicar la fila del otro lado por cada sufijo. Simulado con 20 sufijos: el máximo bajó de ~602.000 a ~62.000 filas, pero los 20 sufijos cayeron en solo 18 particiones por colisiones de hash.
 - Spark 3 con Adaptive Query Execution puede dividir particiones con skew en joins automáticamente; conviene verificar si está activo antes de reescribir.
 - **L3:** identifica el skew por nulos y propone separarlos. **L4:** distingue el caso de inner join, generaliza a salting para claves calientes no nulas, mide la distribución antes y después, y conoce AQE.
+
+**Repregunta:** el 60% de los eventos no es nulo sino de un único comercio real (un marketplace, `merchant_id = 42`). ¿Sirve separar esas filas como con los nulos? → **Esperado:** no así nomás: esas filas sí matchean y necesitan el join. Si `merchants` es chica, un broadcast join elimina el shuffle del lado de `events` y con él el skew del join; si no, salting de la clave 42 replicando su fila de `merchants`, o tratar el 42 aparte con su propio join. Hay que medir la distribución por clave antes de elegir.
 
 ### E3 — Implementation: MapReduce a mano con combiner
 

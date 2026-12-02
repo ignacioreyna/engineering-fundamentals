@@ -14,6 +14,12 @@ La premisa: con IA, los lenguajes y las tecnologías pierden peso como *objetivo
 - **Ejercicios con clave en todas las unidades**: 4 por unidad (Reasoning, Implementation, Diagnosis, Defense), con claves verificadas ejecutando el código cuando lo hay.
 - **7 proyectos integradores**.
 
+## Requisitos
+
+- [Claude Code](https://docs.claude.com/en/docs/claude-code/overview).
+- [`uv`](https://docs.astral.sh/uv/) para los ejercicios con código: instala Python 3.12 y los paquetes con las mismas versiones con las que se verificaron las claves, sin tocar tu entorno.
+- [`gh`](https://cli.github.com/) autenticado, solo si lo usás sin instalar (opción 1).
+
 ## Cómo usarlo
 
 La instalación es opcional. El skill son archivos markdown que Claude lee a demanda, así que hay tres formas de usarlo:
@@ -57,11 +63,11 @@ O invocalo directo: `/formacion` (clonado) o `/engineering-fundamentals:formacio
 
 ## Privacidad
 
-El progreso se guarda en `~/.engineering-fundamentals/progreso.md`, en tu máquina. No se sube a ningún lado.
+El progreso se guarda en `~/.engineering-fundamentals/progreso.md`, en tu máquina. El programa no lo sube a ningún lado; como cualquier archivo que Claude lee, su contenido pasa por el modelo durante la sesión.
 
 ## Sobre la evaluación
 
-Sirve para saber en qué capacitarse, no para certificar. La califica Claude con reglas que evitan inflar el nivel: sin pistas, respuesta antes de ejecutar, repreguntas de profundidad y, ante la duda, el nivel menor. Un nivel inflado te haría saltear justo lo que necesitabas cursar.
+Sirve para saber en qué capacitarse, no para certificar. La califica Claude con reglas que evitan inflar el nivel: sin pistas, respuesta antes de ejecutar, repreguntas de profundidad con respuesta esperada, una tabla fija para pasar de los resultados de cada ítem al nivel y, ante la duda, el nivel menor. Los ejercicios de razonamiento y diagnóstico se reservan para evaluar; al estudiar se practican variantes. Un nivel inflado te haría saltear justo lo que necesitabas cursar.
 
 ## Contribuir
 
